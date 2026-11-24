@@ -41,7 +41,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
 from app.core.errors import AppError
-from app.models import Experiment, ExperimentEvent, IdempotencyKey, Lab, PromptCase, PromptRun
+from app.core.files import safe_storage_path
+from app.models import Experiment, ExperimentEvent, IdempotencyKey, Lab, MediaAsset, PromptCase, PromptRun
 from app.models import LabResult as LabResultRow  # bảng lab_results; LabResult của service là dataclass khác
 from app.models.database import now_iso
 from app.services.base import (
@@ -178,6 +179,10 @@ class Orchestrator:
                 config = service.validate(payload, self._settings)
             except LabValidationError as exc:
                 raise AppError(422, "VALIDATION_ERROR", "Dữ liệu gửi lên không hợp lệ.", errors=exc.errors) from exc
+            asset_id = config.get("asset_id")
+            if isinstance(asset_id, str) and db.get(MediaAsset, asset_id) is None:
+                raise AppError(422, "VALIDATION_ERROR", "Dữ liệu gửi lên không hợp lệ.",
+                               errors=[{"field": "asset_id", "message": "Không tìm thấy tệp media."}])
             with self._submit_lock:
                 if idempotency_key is not None:  # kiểm lại trong khóa: hai yêu cầu cùng khóa đến đồng thời
                     found = self._replay(db, user_id, idempotency_key, fingerprint)
@@ -235,18 +240,25 @@ class Orchestrator:
             lab = db.get(Lab, exp.lab_id)
             lab_code, ceiling, service_key = lab.code, lab.status, lab.service_key
             config = dict(exp.input_data)
+            asset = db.get(MediaAsset, config["asset_id"]) if isinstance(config.get("asset_id"), str) else None
+            media_name = asset.file_path if asset is not None else None
+            media_missing = isinstance(config.get("asset_id"), str) and asset is None  # bị xóa sau khi xếp hàng
             exp.state = "running"
             exp.started_at = now_iso()
             db.add(ExperimentEvent(experiment_id=exp_id, level="info", event_type="job_started", message="Bắt đầu chạy."))
             db.commit()
         self._busy = True
         try:
-            self._execute(exp_id, lab_code, ceiling, service_key, config)
+            if media_missing:
+                self._fail(exp_id, "INTERNAL_ERROR", "Tệp media không còn tồn tại.", "job_failed")
+            else:
+                self._execute(exp_id, lab_code, ceiling, service_key, config, media_name)
         except Exception:
             log.exception("Lỗi khi hoàn tất job %s", exp_id)
             self._fail(exp_id, "INTERNAL_ERROR", "Lỗi nội bộ khi xử lý job.", "job_failed")
 
-    def _execute(self, exp_id: str, lab_code: str, ceiling: str, service_key: str, config: dict[str, Any]) -> None:
+    def _execute(self, exp_id: str, lab_code: str, ceiling: str, service_key: str, config: dict[str, Any],
+                 media_name: str | None = None) -> None:
         service = self._services.get(service_key)
         if service is None:
             log.error("Lab %s trỏ tới service_key %r không có trong registry", lab_code, service_key)
@@ -254,6 +266,13 @@ class Orchestrator:
             return
         timeout = self._settings.job_timeout_for(lab_code)
         ctx = RunContext(self._settings, exp_id, Path(self._settings.storage_path), timeout)
+        if media_name is not None:
+            try:
+                ctx.media_path = safe_storage_path(self._settings.storage_path, media_name)
+            except AppError:
+                log.error("Media của job %s có file_path không hợp lệ", exp_id)
+                self._fail(exp_id, "INTERNAL_ERROR", "Lab chưa đọc được tệp media.", "job_failed")
+                return
         outcome, value = self._run_service(service, ctx, config, timeout)
         events = list(ctx.events)
 

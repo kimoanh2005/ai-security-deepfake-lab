@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     # Trần cứng cho Lab (SPEC 10.5): giá trị khởi đầu, cần đo trên máy thật.
     max_upload_mb: int = Field(default=50, ge=1)              # dung lượng tối đa một tệp tải lên (FR-DF-01)
     max_video_seconds: float = Field(default=60.0, gt=0)      # độ dài tối đa video tải lên
+    ffmpeg_timeout: float = Field(default=30.0, gt=0)         # giây mỗi lệnh ffmpeg/ffprobe khi tiền xử lý Deepfake
     ffprobe_timeout: float = Field(default=10.0, gt=0)        # giây; quá hạn coi như tệp không đọc được
     max_frames: int = Field(default=24, ge=1)                 # số khung hình tối đa mỗi video (Deepfake)
     # Cấu hình detector Deepfake (TV3, FR-DF-04/05). Để trống deepfake_model_path = chưa tích hợp (not_integrated).

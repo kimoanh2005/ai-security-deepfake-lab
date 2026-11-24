@@ -29,6 +29,7 @@ from app.services.base import (
     reject_unknown,
     require_object,
 )
+from app.services.frame_extractor import extract_frames
 from app.services.deepfake_detector import (
     AUDIO_LIMITATION,
     FIXED_WARNING,
@@ -95,6 +96,13 @@ class DeepfakeService:
         ctx.check()
         exp_dir = self._experiment_dir(ctx)
         frames_dir = exp_dir / "frames"
+
+        # Tiền xử lý thật: orchestrator đã tra `asset_id` → tệp video; trích khung hình + metadata.json (FR-DF-03)
+        if ctx.media_path is not None:
+            # ExtractionError (video hỏng) là RuntimeError → INTERNAL_ERROR, chi tiết chỉ ở log máy chủ
+            _, count = extract_frames(ctx.media_path, exp_dir, payload["frame_limit"], ctx.settings.ffmpeg_timeout)
+            ctx.check()
+            ctx.emit("info", "frames_extracted", f"Đã trích {count} khung hình từ video.", {"frame_count": count})
 
         # Chế độ 1: TV2 chưa sinh khung hình trong storage/experiments/<id>/frames/ → bản khung an toàn
         if not frames_dir.is_dir():

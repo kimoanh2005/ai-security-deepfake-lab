@@ -112,6 +112,8 @@ class RunContext:
         self.experiment_id = experiment_id
         self.storage_dir = storage_dir
         self.events: list[dict[str, Any]] = []
+        # Tệp media của `asset_id` (orchestrator tra CSDL rồi gán; None nếu Lab không dùng media). Service không tự tra.
+        self.media_path: Path | None = None
         self._deadline = time.monotonic() + timeout_seconds
         self._cancel = threading.Event()
         self._lock = threading.Lock()
