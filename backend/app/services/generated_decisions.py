@@ -42,10 +42,17 @@ class DecisionProfile(BaseModel):
         return self
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=8)
+def _parse_profile_cached(path: Path, mtime_ns: int, size: int) -> DecisionProfile:
+    # Khóa cache gồm (path, mtime_ns, size) nên tệp cập nhật được tự nạp lại và không giữ bản lỗi.
+    _ = (mtime_ns, size)
+    return DecisionProfile.model_validate_json(path.read_bytes())
+
+
 def _load_profile(path: Path) -> DecisionProfile | None:
     try:
-        return DecisionProfile.model_validate_json(path.read_bytes())
+        st = path.stat()
+        return _parse_profile_cached(path, st.st_mtime_ns, st.st_size)
     except (OSError, ValidationError):
         log.warning("Không đọc được cấu hình ngưỡng nội dung tạo sinh.")
         return None

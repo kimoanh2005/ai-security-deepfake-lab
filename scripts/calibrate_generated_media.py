@@ -47,16 +47,19 @@ def measure(classes: dict[str, list[float]], band: DecisionBand) -> dict:
 def fit_band(validation: dict[str, list[float]], max_error: float, frame_count: int | None = None) -> DecisionBand:
     originals, synthetics = sorted(validation["original"]), sorted(validation["synthetic"])
     # Keep the original threshold below every known synthetic in validation.
-    original_max = math.nextafter(synthetics[0], -1.0)
+    original_max: float | None = math.nextafter(synthetics[0], -1.0) if synthetics[0] > 0.0 else None
     ai_index = len(originals) - math.floor(len(originals) * max_error) - 1
     ai_edge = originals[ai_index]
-    synthetic_min = max(
+    candidate_min = max(
         (ai_edge + originals[min(len(originals) - 1, ai_index + 1)]) / 2,
         math.nextafter(ai_edge, 2.0),
     )
-    if original_max >= synthetic_min:
+    synthetic_min: float | None = candidate_min if candidate_min <= 1.0 else None
+    if original_max is not None and synthetic_min is not None and original_max >= synthetic_min:
         middle = (original_max + synthetic_min) / 2
         original_max, synthetic_min = math.nextafter(middle, 0.0), math.nextafter(middle, 1.0)
+    if original_max is None and synthetic_min is None:
+        raise ValueError("cannot fit valid decision thresholds within [0, 1]")
     return DecisionBand(original_max=original_max, synthetic_min=synthetic_min, frame_count=frame_count)
 
 
@@ -104,6 +107,7 @@ def main() -> int:
         if (profile.model_sha256, profile.preprocessing) != (current.model_sha256, current.preprocessing):
             parser.error("existing profile belongs to another model or preprocessing pipeline")
         profile = current.model_copy(update={args.modality: band})
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.output.parent, delete=False) as temporary:
         pending = Path(temporary.name)
         temporary.write(profile.model_dump_json(indent=2, exclude_none=True) + "\n")

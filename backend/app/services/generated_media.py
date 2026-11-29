@@ -43,6 +43,8 @@ class GeneratedImageScorer:
             if not ok:
                 raise ModelLoadError("Không chuẩn hóa được ảnh cho detector_v2.")
             decoded = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+            if decoded is None:
+                raise ModelLoadError("Không giải mã lại được ảnh đã chuẩn hóa cho detector_v2.")
             rgb = cv2.cvtColor(cv2.resize(decoded, (192, 192), interpolation=cv2.INTER_LINEAR), cv2.COLOR_BGR2RGB)
             return (rgb.astype(np.float32) / 255 - IMAGENET_MEAN) / IMAGENET_STD, "probabilities"
 
@@ -85,7 +87,14 @@ def configured_image_scorer(settings: Settings) -> GeneratedImageScorer | None:
     return _load_scorer((BASE_DIR / path).resolve(), settings.ai_image_model_sha256, settings.ai_image_model_profile)
 
 
-def score_video_frames(ctx: RunContext, paths: list[Path], metadata: dict, artifacts: list[str]) -> LabResult:
+def score_video_frames(
+    ctx: RunContext,
+    paths: list[Path],
+    metadata: dict,
+    artifacts: list[str],
+    *,
+    asset_id: str | None = None,
+) -> LabResult:
     limitations = [
         FIXED_WARNING,
         "Điểm dựa trên các khung hình lấy mẫu. Phương pháp có thể bỏ sót các đoạn ngắn.",
@@ -93,7 +102,12 @@ def score_video_frames(ctx: RunContext, paths: list[Path], metadata: dict, artif
         "Phạm vi phân tích gồm hình ảnh tĩnh, chưa đánh giá chuyển động hoặc âm thanh.",
     ]
     preprocess = Component("preprocess", "real", f"Đã trích {len(paths)} khung hình.")
-    metrics = {"analysis": "ai_generated", "method": "frame_sampling", "frames_extracted": len(paths)}
+    metrics: dict = {"analysis": "ai_generated", "method": "frame_sampling", "frames_extracted": len(paths)}
+    if asset_id:
+        metrics["asset_id"] = asset_id
+    for key in ("duration_s", "fps", "width", "height", "codec", "has_audio"):
+        if key in metadata:
+            metrics[key] = metadata[key]
     try:
         scorer = configured_image_scorer(ctx.settings)
         if scorer is None:
@@ -102,7 +116,7 @@ def score_video_frames(ctx: RunContext, paths: list[Path], metadata: dict, artif
                 summary="Đã trích khung hình. Cần cấu hình mô hình ảnh tạo sinh để chấm điểm.",
                 components=[preprocess, Component("detector", "planned", "Chưa cấu hình mô hình.")],
                 metrics={
-                    **metrics, "detector": "not_integrated", "verdict": "inconclusive",
+                    **metrics, "detector": "not_integrated",
                     "decision_reason": "model_not_configured",
                 },
                 limitations=limitations,
@@ -126,7 +140,7 @@ def score_video_frames(ctx: RunContext, paths: list[Path], metadata: dict, artif
         raise LabRunError("DEP_UNAVAILABLE", str(exc)) from exc
 
     if not scores:
-        raise LabRunError("LAB_RUN_FAILED", "Không có khung hình hợp lệ để chấm điểm.")
+        raise RuntimeError("Không có khung hình hợp lệ để chấm điểm.")
     score = round(median(row["suspicion_score"] for row in scores), 6)
     decision = generated_decision(ctx.settings, scorer.sha256, score, "video", frame_count=len(scores))
     ctx.emit("info", "detector_completed", f"Đã chấm điểm {len(scores)} khung hình toàn cảnh.")
