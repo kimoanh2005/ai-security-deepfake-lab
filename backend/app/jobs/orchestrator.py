@@ -286,9 +286,11 @@ class Orchestrator:
             return
         timeout = self._settings.job_timeout_for(lab_code)
         ctx = RunContext(self._settings, exp_id, Path(self._settings.storage_path), timeout, media_assets=media_assets)
-        if media_assets is not None:
+        asset_id = config.get("asset_id")
+        media_ref = media_assets.get(asset_id) if media_assets and isinstance(asset_id, str) else None
+        if media_ref is not None:
             try:
-                ctx.media_path = safe_storage_path(self._settings.storage_path, media_assets[config["asset_id"]].file_path)
+                ctx.media_path = safe_storage_path(self._settings.storage_path, media_ref.file_path)
             except AppError:
                 log.error("Media của job %s có file_path không hợp lệ", exp_id)
                 self._fail(exp_id, "INTERNAL_ERROR", "Lab chưa đọc được tệp media.", "job_failed")

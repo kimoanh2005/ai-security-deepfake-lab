@@ -168,8 +168,6 @@ class DeepfakeService:
                 if exc.timed_out:
                     raise LabRunError("JOB_TIMEOUT", exc.reason) from exc
                 raise
-            count = preprocess_result.sampled_frames
-            ctx.emit("info", "frames_extracted", f"Đã trích {count} khung hình từ video.", {"frame_count": count})
             ctx.emit(
                 "info",
                 "frame_extracted",
@@ -180,6 +178,7 @@ class DeepfakeService:
                     "reason": preprocess_result.reason,
                     "total_frames": preprocess_result.total_frames,
                     "sampled_frames": preprocess_result.sampled_frames,
+                    "frame_count": preprocess_result.sampled_frames,
                     "faces_detected": preprocess_result.faces_detected,
                     "valid_faces": preprocess_result.valid_faces,
                     "face_crops_created": preprocess_result.face_crops_created,
@@ -189,7 +188,7 @@ class DeepfakeService:
         elif ctx.media_path is not None:
             _, count = extract_frames(ctx.media_path, exp_dir, payload["frame_limit"], ctx.settings.ffmpeg_timeout)
             ctx.check()
-            ctx.emit("info", "frames_extracted", f"Đã trích {count} khung hình từ video.", {"frame_count": count})
+            ctx.emit("info", "frame_extracted", f"Đã trích {count} khung hình từ video.", {"frame_count": count})
         elif not frames_dir.is_dir():
             # Chế độ 1: không có media_assets và chưa có frames/ từ TV2 → bản khung an toàn (unit test stub)
             ctx.emit("info", "stub", "Chưa có khung hình tiền xử lý từ TV2; trả kết quả khung.")
@@ -227,7 +226,7 @@ class DeepfakeService:
             )
 
         if generated_media:
-            return score_video_frames(ctx, frame_paths, meta, artifacts)
+            return score_video_frames(ctx, frame_paths, meta, artifacts, asset_id=payload["asset_id"])
 
         # Kiểm tra xem có detector được cấu hình / phê duyệt hay không
         try:
