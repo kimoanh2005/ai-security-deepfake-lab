@@ -27,7 +27,11 @@
 .connection-dot, .footer-dot { width: 7px; height: 7px; margin-left: auto; background: #63c49b; border-radius: 50%; box-shadow: 0 0 10px #63c49b45; }
 .connection-dot.offline { background: #ed8278; box-shadow: 0 0 10px #ed827845; }
 .profile-chip { display: flex; align-items: center; gap: 10px; margin: 16px 3px 0; padding-top: 15px; border-top: 1px solid #232630; }
-.profile-avatar { display: grid; width: 32px; height: 32px; place-items: center; color: #d5ccff; font-weight: 700; background: #302c49; border-radius: 50%; }
+.profile-avatar { display: grid; width: 32px; height: 32px; flex: 0 0 auto; place-items: center; color: #d5ccff; font-weight: 700; background: #302c49; border-radius: 50%; }
+.profile-meta { min-width: 0; overflow: hidden; }
+.profile-meta strong, .profile-meta small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.logout-button { display: grid; width: 28px; height: 28px; margin-left: auto; flex: 0 0 auto; place-items: center; color: #8c91a0; background: transparent; border: 1px solid #262a35; border-radius: 7px; cursor: pointer; transition: color .18s, border-color .18s; }
+.logout-button:hover { color: #efaba1; border-color: #543337; }
 
 .main-area { min-height: 100vh; margin-left: 252px; }
 .topbar { position: sticky; top: 0; z-index: 2; display: flex; height: 64px; align-items: center; justify-content: space-between; padding: 0 42px; background: #0c0f14ef; border-bottom: 1px solid #1d212a; backdrop-filter: blur(14px); }
@@ -85,8 +89,10 @@
 .text-button:hover { color: #d0caff; }
 .lab-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; }
 .lab-card { min-width: 0; padding: 16px; background: #12151b; border: 1px solid #242832; border-radius: 10px; transition: border-color .2s, transform .2s; }
+.lab-card-disabled { opacity: .78; }
 .lab-card:hover { border-color: #423e5c; transform: translateY(-2px); }
 .lab-card-top { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+.badge-group { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
 .lab-icon { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border-radius: 10px; }
 .lab-icon.violet { color: #b7aaff; background: #27233c; }
 .lab-icon.blue { color: #8ec2f1; background: #1d2938; }
@@ -95,10 +101,13 @@
 .lab-icon.large { width: 51px; height: 51px; border-radius: 13px; }
 .status-badge { display: inline-flex; align-items: center; gap: 5px; padding: 5px 7px; font-size: 9px; border-radius: 20px; white-space: nowrap; }
 .status-badge > span { width: 5px; height: 5px; border-radius: 50%; }
-.status-active { color: #83cba8; background: #1c2a25; }
-.status-active > span { background: #72c69b; }
+.status-active, .status-real { color: #83cba8; background: #1c2a25; }
+.status-active > span, .status-real > span { background: #72c69b; }
+.status-simulated { color: #a5b4fc; background: #1e2238; }
+.status-simulated > span { background: #8d9cff; }
 .status-planned { color: #d4ae7c; background: #2b261f; }
 .status-planned > span { background: #c8a05e; }
+.status-disabled { color: #9ea4b2; background: #1e212a; }
 .lab-card h3 { margin: 18px 0 7px; color: #e0e1e9; font: 500 13px 'Space Grotesk', sans-serif; }
 .lab-card p { min-height: 37px; color: #9297a5; font-size: 10px; line-height: 1.7; }
 .lab-link { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 15px; padding: 11px 0 0; color: #a99ff0; font-size: 10px; text-align: left; background: transparent; border: 0; border-top: 1px solid #252832; cursor: pointer; }
@@ -140,6 +149,20 @@
 .error-panel .button { margin-top: 7px; }
 .inline-error { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 15px; padding: 10px 12px; color: #efaba1; font-size: 11px; background: #261b1e; border: 1px solid #472a2e; border-radius: 8px; }
 .inline-error button { color: #ded4ff; background: none; border: 0; cursor: pointer; }
+.login-wrap { display: flex; min-height: 460px; align-items: center; justify-content: center; padding: 16px 0; }
+.login-card { width: 100%; max-width: 440px; padding: 28px; background: radial-gradient(ellipse at 92% 8%, #26203a 0, transparent 58%), #12151b; border: 1px solid #282c38; border-radius: 13px; }
+.login-head { display: flex; align-items: center; gap: 13px; }
+.login-head h1 { margin: 5px 0 0; color: #f3f1fa; font: 600 22px/1.2 'Space Grotesk', sans-serif; letter-spacing: -.3px; }
+.login-copy { margin: 14px 0 18px; color: #959aa7; font-size: 11px; line-height: 1.75; }
+.login-copy code { color: #cbc3ff; font-size: 10px; }
+.login-form { display: grid; gap: 14px; }
+.field-group { display: grid; gap: 6px; }
+.field-group span { color: #c5c9d4; font-size: 11px; font-weight: 600; }
+.field-group input { width: 100%; min-height: 39px; padding: 0 12px; color: #eceef4; font: inherit; font-size: 12px; background: #0d1016; border: 1px solid #2a2f3d; border-radius: 8px; }
+.field-group input:focus { outline: none; border-color: #7d70d1; box-shadow: 0 0 0 3px #7d70d126; }
+.field-group input:disabled { opacity: .65; }
+.login-submit { width: 100%; margin-top: 4px; }
+.login-submit:disabled { opacity: .7; cursor: wait; }
 .page-footer { display: flex; align-items: center; justify-content: space-between; min-height: 41px; padding: 0 42px; color: #646a77; font-size: 8px; letter-spacing: .7px; border-top: 1px solid #1d212a; }
 .page-footer > span:last-child { display: flex; align-items: center; gap: 7px; }
 .footer-dot { width: 5px; height: 5px; margin: 0; background: #81bd9e; }
@@ -169,7 +192,8 @@
   .sidebar-bottom { width: 100%; }
   .connection-card { justify-content: center; padding: 8px 0; }
   .connection-card > span:not(.connection-icon), .connection-dot, .profile-chip > span:not(.profile-avatar) { display: none; }
-  .profile-chip { justify-content: center; margin-right: 0; margin-left: 0; }
+  .profile-chip { flex-direction: column; justify-content: center; gap: 8px; margin-right: 0; margin-left: 0; }
+  .logout-button { margin-left: 0; }
   .main-area { margin-left: 66px; }
   .lab-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .welcome-art { right: -15px; opacity: .5; }
