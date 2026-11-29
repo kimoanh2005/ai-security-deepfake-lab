@@ -105,7 +105,9 @@ def test_deepfake_experiment_extracts_real_frames(client, app, user_h, seeded_la
         res = db.scalar(select(LabResultRow).where(LabResultRow.experiment_id == exp_id))
         assert res.guard_passed == 1 and res.result_kind == "planned"
         text = json.dumps(res.result_data)
-    assert "frames_extracted" in text and "not_integrated" in text
+    events = client.get(f"{API}/experiments/{exp_id}/events", headers=user_h).json()["items"]
+    assert any(event["event_type"] == "frames_extracted" for event in events)
+    assert "not_integrated" in text
     assert "suspicion_score" not in text and "probability" not in text
     exp_dir = settings.storage_path / "experiments" / exp_id
     assert (exp_dir / "metadata.json").is_file() and list((exp_dir / "frames").glob("*.jpg"))

@@ -27,6 +27,7 @@ import cv2
 import numpy as np
 
 from app.services.base import RunContext
+from app.services.video_service import face_bgr_to_tensor
 
 VALID_VERDICTS: tuple[str, ...] = ("suspected", "not_detected", "insufficient_data")
 VALID_LABELS: tuple[str, ...] = ("original", "synthetic")
@@ -37,10 +38,6 @@ AUDIO_LIMITATION = "MVP chưa phân tích âm thanh (D-03); nếu video có lu�
 NOT_INTEGRATED_LIMITATION = (
     "Chưa có phát hiện tự động (detector: not_integrated); không có điểm số hay nhãn giả/thật."
 )
-
-# Chuẩn hóa ImageNet phổ biến cho các mô hình phân loại mặt (EfficientNet / Xception / MobileNet ONNX)
-_IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
-_IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 
 class ModelLoadError(RuntimeError):
@@ -167,12 +164,8 @@ def _logits_to_score(raw: np.ndarray) -> float:
 
 
 def _preprocess_face(face_bgr: np.ndarray, input_size: int) -> np.ndarray:
-    """Chuẩn hóa ảnh mặt BGR -> tensor NCHW float32 chuẩn ImageNet."""
-    rgb = cv2.cvtColor(face_bgr, cv2.COLOR_BGR2RGB)
-    resized = cv2.resize(rgb, (input_size, input_size), interpolation=cv2.INTER_AREA)
-    arr = resized.astype(np.float32) / 255.0
-    arr = (arr - _IMAGENET_MEAN) / _IMAGENET_STD
-    return np.transpose(arr, (2, 0, 1))[np.newaxis, ...].astype(np.float32)
+    """Chuẩn hóa ảnh mặt BGR -> tensor NCHW float32 chuẩn ImageNet (dùng chung hợp đồng TV2)."""
+    return face_bgr_to_tensor(face_bgr, input_size)
 
 
 class OnnxDeepfakeScorer:
@@ -317,6 +310,38 @@ def _relative_artifact(path: Path, storage_dir: Path) -> str | None:
         return None
 
 
+def _safe_exp_child(exp_dir: Path, rel_path: str) -> Path | None:
+    if not isinstance(rel_path, str) or not rel_path.strip() or "\\" in rel_path or ":" in rel_path or "\x00" in rel_path:
+        return None
+    root = exp_dir.resolve()
+    target = (root / rel_path).resolve()
+    if not target.is_relative_to(root) or not target.is_file():
+        return None
+    return target
+
+
+def _collect_tv2_entries(exp_dir: Path, meta: dict[str, Any], frame_limit: int) -> list[tuple[Path, list[Path]]] | None:
+    """Đọc danh sách khung hình & ảnh cắt mặt hợp lệ từ `metadata.json` do TV2 sinh (None nếu là định dạng cũ)."""
+    if not isinstance(meta.get("preprocessing"), dict) or not isinstance(meta.get("frames"), list):
+        return None
+    entries: list[tuple[Path, list[Path]]] = []
+    for frame_entry in meta["frames"][:frame_limit]:
+        if not isinstance(frame_entry, dict):
+            continue
+        frame_file = _safe_exp_child(exp_dir, frame_entry.get("path", ""))
+        if frame_file is None:
+            continue
+        face_paths: list[Path] = []
+        for face_entry in frame_entry.get("faces") or []:
+            if not isinstance(face_entry, dict) or not face_entry.get("valid"):
+                continue
+            face_file = _safe_exp_child(exp_dir, face_entry.get("path", ""))
+            if face_file is not None:
+                face_paths.append(face_file)
+        entries.append((frame_file, face_paths))
+    return entries
+
+
 def analyze_experiment_dir(
     exp_dir: Path,
     ctx: RunContext,
@@ -327,39 +352,75 @@ def analyze_experiment_dir(
     threshold: float | None = None,
     min_faces: int | None = None,
 ) -> DetectionOutcome:
-    """Chạy suy luận Deepfake trên thư mục `storage/experiments/<id>/` của TV2."""
-    detector = face_detector or OpenCVFaceDetector()
+    """Chạy suy luận Deepfake trên thư mục `storage/experiments/<id>/` của TV2.
+
+    Nếu TV2 đã xuất face crops hợp lệ trong `metadata.json` (`faces/`) và không truyền `face_detector` tùy biến,
+    TV3 đọc thẳng face crops của TV2 (tránh chạy lại face detection và hỗ trợ nhiều khuôn mặt/khung hình).
+    """
     used_threshold = float(ctx.settings.deepfake_threshold if threshold is None else threshold)
     used_min_faces = int(ctx.settings.deepfake_min_faces if min_faces is None else min_faces)
 
     meta = read_preprocess_metadata(exp_dir)
     has_audio = bool(meta.get("has_audio")) or (exp_dir / "audio.wav").is_file()
-    frame_paths = list_frame_files(exp_dir, frame_limit)
+    tv2_entries = _collect_tv2_entries(exp_dir, meta, frame_limit) if face_detector is None else None
 
     started = time.monotonic()
     frame_scores: list[float] = []
     artifacts: list[str] = []
     frames_analyzed = 0
+    faces_detected = 0
 
-    for frame_path in frame_paths:
-        ctx.check()  # bắt buộc trong vòng lặp dài (INT-01 mục 7)
-        bgr = cv2.imread(str(frame_path))
-        if bgr is None:
-            continue
-        frames_analyzed += 1
-        rel = _relative_artifact(frame_path, ctx.storage_dir)
-        if rel:
-            artifacts.append(rel)
-        face = detector.extract_face(bgr)
-        if face is None:
-            continue
-        score = float(scorer.score_face(face))
-        if math.isfinite(score):
-            frame_scores.append(round(max(0.0, min(1.0, score)), 6))
+    if tv2_entries is not None:
+        meta_rel = _relative_artifact(exp_dir / "metadata.json", ctx.storage_dir)
+        if meta_rel:
+            artifacts.append(meta_rel)
+        for frame_path, face_paths in tv2_entries:
+            ctx.check()
+            rel = _relative_artifact(frame_path, ctx.storage_dir)
+            if rel:
+                artifacts.append(rel)
+            frames_analyzed += 1
+            face_scores: list[float] = []
+            for face_path in face_paths:
+                ctx.check()
+                face_bgr = cv2.imread(str(face_path))
+                if face_bgr is None:
+                    continue
+                rel = _relative_artifact(face_path, ctx.storage_dir)
+                if rel:
+                    artifacts.append(rel)
+                score = float(scorer.score_face(face_bgr))
+                if math.isfinite(score):
+                    face_scores.append(round(max(0.0, min(1.0, score)), 6))
+            if face_scores:
+                faces_detected += len(face_scores)
+                frame_scores.append(statistics.median(face_scores))
+        audio_file = exp_dir / "audio.wav"
+        if audio_file.is_file():
+            audio_rel = _relative_artifact(audio_file, ctx.storage_dir)
+            if audio_rel:
+                artifacts.append(audio_rel)
+    else:
+        detector = face_detector or OpenCVFaceDetector()
+        frame_paths = list_frame_files(exp_dir, frame_limit)
+        for frame_path in frame_paths:
+            ctx.check()  # bắt buộc trong vòng lặp dài (INT-01 mục 7)
+            bgr = cv2.imread(str(frame_path))
+            if bgr is None:
+                continue
+            frames_analyzed += 1
+            rel = _relative_artifact(frame_path, ctx.storage_dir)
+            if rel:
+                artifacts.append(rel)
+            face = detector.extract_face(bgr)
+            if face is None:
+                continue
+            score = float(scorer.score_face(face))
+            if math.isfinite(score):
+                faces_detected += 1
+                frame_scores.append(round(max(0.0, min(1.0, score)), 6))
 
     elapsed_ms = max(0, round((time.monotonic() - started) * 1000))
-    faces_detected = len(frame_scores)
-    # Với video ngắn có ít hơn min_faces khung hình nhưng có đủ mặt ở mọi khung hình, vẫn yêu cầu tối thiểu min_faces
     effective_score = aggregate_frame_scores(frame_scores) if faces_detected >= used_min_faces else None
     verdict, quality = classify_score(
         effective_score,

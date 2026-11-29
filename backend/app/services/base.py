@@ -18,7 +18,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Mapping, Protocol
 
 from app.config import Settings
 
@@ -100,6 +100,18 @@ class LabRunError(Exception):
         self.partial_records = partial_records or {}
 
 
+@dataclass(frozen=True)
+class MediaRef:
+    """Tham chiếu media do orchestrator nạp từ bảng `media_assets` để service không phải chạm CSDL (SPEC 5.4)."""
+
+    asset_id: str
+    file_path: str
+    mime_type: str | None = None
+    file_size: int | None = None
+    sha256: str | None = None
+    meta: dict[str, Any] = field(default_factory=dict)
+
+
 class RunContext:
     def __init__(
         self,
@@ -107,10 +119,13 @@ class RunContext:
         experiment_id: str,
         storage_dir: Path,
         timeout_seconds: float,
+        *,
+        media_assets: Mapping[str, MediaRef] | None = None,
     ) -> None:
         self.settings = settings
         self.experiment_id = experiment_id
         self.storage_dir = storage_dir
+        self.media_assets = media_assets
         self.events: list[dict[str, Any]] = []
         # Tệp media của `asset_id` (orchestrator tra CSDL rồi gán; None nếu Lab không dùng media). Service không tự tra.
         self.media_path: Path | None = None
