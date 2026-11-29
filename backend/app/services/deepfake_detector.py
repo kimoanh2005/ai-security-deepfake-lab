@@ -21,7 +21,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, Sequence
+from typing import Any, Literal, Protocol, Sequence
 
 import cv2
 import numpy as np
@@ -144,19 +144,34 @@ class OpenCVFaceDetector:
 
 # ---- Suy luận ONNX (ưu tiên onnxruntime nếu có, fallback cv2.dnn) ----
 
-def _logits_to_score(raw: np.ndarray) -> float:
-    """Chuyển đầu ra mô hình (1 logit/score hoặc 2 logits [original, synthetic]) về thang [0.0, 1.0]."""
+OutputMode = Literal["logit", "probability"]
+
+
+def _logits_to_score(raw: np.ndarray, *, output_mode: OutputMode = "logit") -> float:
+    """Chuyển đầu ra mô hình (1 giá trị hoặc 2 lớp [original, synthetic]) về thang [0.0, 1.0].
+
+    - `output_mode="logit"` (mặc định): áp sigmoid cho đầu ra 1 phần tử và softmax cho 2 phần tử (liên tục, đơn điệu).
+    - `output_mode="probability"`: nhận trực tiếp xác suất đã chuẩn hóa trong [0.0, 1.0] (không áp sigmoid/softmax lần 2).
+    """
     arr = np.asarray(raw, dtype=np.float64).reshape(-1)
     if arr.size == 0 or not np.all(np.isfinite(arr)):
         raise ValueError("Đầu ra mô hình rỗng hoặc chứa NaN/Infinity.")
+    if output_mode not in ("logit", "probability"):
+        raise ValueError(f"output_mode không hợp lệ: {output_mode!r}.")
     if arr.size == 1:
         val = float(arr[0])
-        if 0.0 <= val <= 1.0:
-            return val
+        if output_mode == "probability":
+            if val < -1e-4 or val > 1.0 + 1e-4:
+                raise ValueError("Đầu ra probability phải nằm trong khoảng [0.0, 1.0].")
+            return max(0.0, min(1.0, val))
         # Sigmoid ổn định số học
         return float(1.0 / (1.0 + math.exp(-max(-60.0, min(60.0, val)))))
     # 2 lớp: giả định chỉ số 1 là lớp nghi ngờ giả mạo (synthetic)
     pair = arr[:2]
+    if output_mode == "probability":
+        if np.any((pair < -1e-4) | (pair > 1.0 + 1e-4)) or not math.isclose(float(np.sum(pair)), 1.0, abs_tol=1e-3):
+            raise ValueError("Đầu ra probability 2 lớp phải nằm trong [0.0, 1.0] và có tổng bằng 1.")
+        return max(0.0, min(1.0, float(pair[1])))
     shifted = pair - float(np.max(pair))
     exps = np.exp(np.clip(shifted, -60.0, 0.0))
     score = float(exps[1] / np.sum(exps))
@@ -178,11 +193,15 @@ class OnnxDeepfakeScorer:
         model_name: str = "",
         expected_sha256: str = "",
         input_size: int = 224,
+        output_mode: OutputMode = "logit",
     ) -> None:
+        if output_mode not in ("logit", "probability"):
+            raise ModelLoadError("DEEPFAKE_OUTPUT_MODE phải là 'logit' hoặc 'probability'.")
         resolved = model_path.resolve()
         self.sha256 = verify_model_sha256(resolved, expected_sha256)
         self.name = model_name.strip() or resolved.stem
         self._input_size = input_size
+        self._output_mode: OutputMode = output_mode
         self._lock = threading.Lock()
         self._ort_session = None
         self._ort_input_name = ""
@@ -211,13 +230,13 @@ class OnnxDeepfakeScorer:
             else:
                 self._cv_net.setInput(blob)
                 out = self._cv_net.forward()
-        score = _logits_to_score(out)
+        score = _logits_to_score(out, output_mode=self._output_mode)
         if not math.isfinite(score):
             raise ValueError("Điểm khung hình không hữu hạn.")
         return round(float(score), 6)
 
 
-_SCORER_CACHE: dict[tuple[str, str, int], OnnxDeepfakeScorer] = {}
+_SCORER_CACHE: dict[tuple[str, str, int, OutputMode], OnnxDeepfakeScorer] = {}
 _CACHE_LOCK = threading.Lock()
 
 
@@ -227,9 +246,10 @@ def get_cached_scorer(
     model_name: str = "",
     expected_sha256: str = "",
     input_size: int = 224,
+    output_mode: OutputMode = "logit",
 ) -> OnnxDeepfakeScorer:
-    """Giữ một phiên suy luận ONNX theo (đường dẫn, sha256, kích thước) để tránh nạp lại mỗi job."""
-    key = (str(model_path.resolve()), expected_sha256.strip().lower(), input_size)
+    """Giữ một phiên suy luận ONNX theo (đường dẫn, sha256, kích thước, output_mode) để tránh nạp lại mỗi job."""
+    key = (str(model_path.resolve()), expected_sha256.strip().lower(), input_size, output_mode)
     with _CACHE_LOCK:
         scorer = _SCORER_CACHE.get(key)
         if scorer is None:
@@ -238,6 +258,7 @@ def get_cached_scorer(
                 model_name=model_name,
                 expected_sha256=expected_sha256,
                 input_size=input_size,
+                output_mode=output_mode,
             )
             _SCORER_CACHE[key] = scorer
         return scorer

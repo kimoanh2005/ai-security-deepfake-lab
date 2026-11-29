@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[1]  # thư mục backend/
 GeneratedModelProfile = Literal["vit", "detector_v2", "detectra"]
+DeepfakeOutputMode = Literal["logit", "probability"]
 
 
 class Settings(BaseSettings):
@@ -58,6 +59,7 @@ class Settings(BaseSettings):
     deepfake_threshold: float = Field(default=0.5, ge=0.0, le=1.0)  # ngưỡng phân loại suspected / not_detected
     deepfake_min_faces: int = Field(default=3, ge=1)        # số khung hình có mặt tối thiểu; thiếu → insufficient_data
     deepfake_input_size: int = Field(default=224, ge=32, le=1024)   # kích thước ảnh đầu vào của mô hình ONNX
+    deepfake_output_mode: DeepfakeOutputMode = "logit"      # logit (mặc định, áp sigmoid/softmax) | probability (đã chuẩn hóa [0,1])
     ai_image_model_path: str = ""
     ai_image_model_sha256: str = ""
     ai_image_model_profile: GeneratedModelProfile = "vit"

@@ -98,6 +98,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-faces", type=int, default=3)
     parser.add_argument("--frame-limit", type=int, default=24)
     parser.add_argument("--input-size", type=int, default=224)
+    parser.add_argument("--output-mode", choices=("logit", "probability"), default="logit")
     parser.add_argument("--not-integrated", action="store_true", help="Xuất báo cáo ghi chú khi chưa tích hợp detector.")
     parser.add_argument("--note", type=str, default="", help="Ghi chú lý do chưa tích hợp (dùng cùng --not-integrated).")
     parser.add_argument("--out-report", type=Path, default=ROOT / "docs" / "deepfake-evaluation-report.md")
@@ -123,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         model_name=args.model_name,
         expected_sha256=args.model_sha256,
         input_size=args.input_size,
+        output_mode=args.output_mode,
     )
     settings = Settings(
         _env_file=None,

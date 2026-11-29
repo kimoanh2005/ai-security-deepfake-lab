@@ -138,11 +138,25 @@ def test_verify_model_sha256_ok_and_mismatch(tmp_path: Path):
 # ---- Suy luận & tổng hợp điểm ----
 
 def test_logits_to_score_and_aggregation():
-    assert 0.0 <= _logits_to_score(np.array([0.8])) <= 1.0
-    assert _logits_to_score(np.array([0.8])) == pytest.approx(0.8)
-    assert _logits_to_score(np.array([0.0])) == pytest.approx(0.0)
+    # Chế độ mặc định "logit": liên tục và đơn điệu trên toàn trục số (không bị bước nhảy ngược quanh [0, 1])
+    s_neg = _logits_to_score(np.array([-0.01]))
+    s_zero = _logits_to_score(np.array([0.0]))
+    s_pos = _logits_to_score(np.array([0.01]))
+    s_hi = _logits_to_score(np.array([1.01]))
+    assert s_zero == pytest.approx(0.5)
+    assert s_neg < s_zero < s_pos < s_hi
     assert _logits_to_score(np.array([-2.0, 2.0])) > 0.9
     assert _logits_to_score(np.array([2.0, -2.0])) < 0.1
+
+    # Chế độ "probability": giữ nguyên xác suất [0, 1] và từ chối giá trị ngoài miền
+    assert _logits_to_score(np.array([0.8]), output_mode="probability") == pytest.approx(0.8)
+    assert _logits_to_score(np.array([0.0]), output_mode="probability") == pytest.approx(0.0)
+    assert _logits_to_score(np.array([0.2, 0.8]), output_mode="probability") == pytest.approx(0.8)
+    with pytest.raises(ValueError):
+        _logits_to_score(np.array([1.5]), output_mode="probability")
+    with pytest.raises(ValueError):
+        _logits_to_score(np.array([0.5, 0.9]), output_mode="probability")
+
     with pytest.raises(ValueError):
         _logits_to_score(np.array([float("nan")]))
 

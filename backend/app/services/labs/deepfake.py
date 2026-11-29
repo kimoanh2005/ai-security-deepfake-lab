@@ -116,6 +116,7 @@ class DeepfakeService:
             model_name=settings.deepfake_model_name,
             expected_sha256=settings.deepfake_model_sha256,
             input_size=settings.deepfake_input_size,
+            output_mode=settings.deepfake_output_mode,
         )
 
     def _experiment_dir(self, ctx: RunContext) -> Path:
