@@ -147,6 +147,37 @@ class MultiFaceDetector(Protocol):
     def detect_faces(self, bgr: np.ndarray) -> list[FaceBox]: ...
 
 
+def load_cascade_classifier(cascade_path: Path) -> cv2.CascadeClassifier:
+    """Nạp Haar Cascade từ bộ nhớ để hoạt động đúng với đường dẫn Unicode (vd tiếng Việt) trên Windows."""
+    try:
+        xml_text = cascade_path.read_text(encoding="utf-8")
+        fs = cv2.FileStorage(xml_text, cv2.FILE_STORAGE_READ | cv2.FILE_STORAGE_MEMORY)
+        try:
+            node = fs.getFirstTopLevelNode()
+            cascade = cv2.CascadeClassifier()
+            if not node.empty():
+                cascade.read(node)
+            return cascade
+        finally:
+            fs.release()
+    except (OSError, UnicodeDecodeError, cv2.error):
+        return cv2.CascadeClassifier()
+
+
+def read_image_bgr(path: Path) -> np.ndarray | None:
+    """Đọc ảnh BGR qua Python I/O + cv2.imdecode để tránh lỗi đường dẫn Unicode của cv2.imread trên Windows."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    if not raw:
+        return None
+    try:
+        return cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error:
+        return None
+
+
 class OpenCVMultiFaceDetector:
     """Phát hiện nhiều khuôn mặt bằng Haar Cascade tích hợp trong `opencv-python` (CPU thuần, không tải mạng)."""
 
@@ -160,7 +191,7 @@ class OpenCVMultiFaceDetector:
                 "Thiếu tệp haarcascade_frontalface_default.xml trong gói OpenCV.",
                 dep_unavailable=True,
             )
-        self._cascade = cv2.CascadeClassifier(str(cascade_path))
+        self._cascade = load_cascade_classifier(cascade_path)
         if self._cascade.empty():
             raise VideoPreprocessError(
                 "face_detector_unavailable",
@@ -252,7 +283,7 @@ def load_face_batch(exp_dir: Path, *, input_size: int = 224) -> np.ndarray:
             target = (root / face["path"]).resolve()
             if not target.is_relative_to(root) or not target.is_file():
                 continue
-            bgr = cv2.imread(str(target))
+            bgr = read_image_bgr(target)
             if bgr is None:
                 continue
             tensors.append(face_bgr_to_tensor(bgr, input_size))
@@ -459,10 +490,16 @@ def _downscale_frame(bgr: np.ndarray, max_dim: int) -> np.ndarray:
 
 
 def _write_and_verify_jpeg(path: Path, bgr: np.ndarray, quality: int) -> bool:
-    ok = cv2.imwrite(str(path), bgr, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
-    if not ok or not path.is_file() or path.stat().st_size == 0:
+    try:
+        ok, encoded = cv2.imencode(".jpg", bgr, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
+        if not ok or encoded is None or encoded.size == 0:
+            return False
+        path.write_bytes(encoded.tobytes())
+    except (OSError, cv2.error):
         return False
-    check = cv2.imread(str(path))
+    if not path.is_file() or path.stat().st_size == 0:
+        return False
+    check = read_image_bgr(path)
     return check is not None and check.size > 0
 
 

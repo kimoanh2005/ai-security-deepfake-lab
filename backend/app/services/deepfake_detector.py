@@ -27,7 +27,7 @@ import cv2
 import numpy as np
 
 from app.services.base import RunContext
-from app.services.video_service import face_bgr_to_tensor
+from app.services.video_service import face_bgr_to_tensor, load_cascade_classifier, read_image_bgr
 
 VALID_VERDICTS: tuple[str, ...] = ("suspected", "not_detected", "insufficient_data")
 VALID_LABELS: tuple[str, ...] = ("original", "synthetic")
@@ -113,7 +113,7 @@ class OpenCVFaceDetector:
         cascade_path = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
         if not cascade_path.is_file():
             raise ModelLoadError("Thiếu tệp haarcascade_frontalface_default.xml trong gói OpenCV.")
-        self._cascade = cv2.CascadeClassifier(str(cascade_path))
+        self._cascade = load_cascade_classifier(cascade_path)
         if self._cascade.empty():
             raise ModelLoadError("Không nạp được bộ phát hiện khuôn mặt OpenCV.")
 
@@ -196,9 +196,9 @@ class OnnxDeepfakeScorer:
             self.backend = "onnxruntime"
         except ImportError:
             try:
-                self._cv_net = cv2.dnn.readNetFromONNX(str(resolved))
+                self._cv_net = cv2.dnn.readNetFromONNX(resolved.read_bytes())
                 self.backend = "opencv_dnn"
-            except cv2.error as exc:
+            except (OSError, cv2.error) as exc:
                 raise ModelLoadError("Không nạp được tệp ONNX bằng OpenCV DNN.") from exc
         except Exception as exc:  # noqa: BLE001
             raise ModelLoadError("Không khởi tạo được phiên suy luận ONNX.") from exc
@@ -383,7 +383,7 @@ def analyze_experiment_dir(
             face_scores: list[float] = []
             for face_path in face_paths:
                 ctx.check()
-                face_bgr = cv2.imread(str(face_path))
+                face_bgr = read_image_bgr(face_path)
                 if face_bgr is None:
                     continue
                 rel = _relative_artifact(face_path, ctx.storage_dir)
@@ -405,7 +405,7 @@ def analyze_experiment_dir(
         frame_paths = list_frame_files(exp_dir, frame_limit)
         for frame_path in frame_paths:
             ctx.check()  # bắt buộc trong vòng lặp dài (INT-01 mục 7)
-            bgr = cv2.imread(str(frame_path))
+            bgr = read_image_bgr(frame_path)
             if bgr is None:
                 continue
             frames_analyzed += 1

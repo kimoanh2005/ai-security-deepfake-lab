@@ -278,3 +278,44 @@ def test_load_manifest_enforces_consent_ref(tmp_path: Path):
     )
     with pytest.raises(ValueError, match="consent_ref"):
         load_manifest(bad_csv)
+
+
+def test_opencv_helpers_support_unicode_paths(tmp_path: Path):
+    from app.services.deepfake_detector import OpenCVFaceDetector
+    from app.services.video_service import (
+        OpenCVMultiFaceDetector,
+        _write_and_verify_jpeg,
+        load_face_batch,
+        read_image_bgr,
+    )
+
+    unicode_root = tmp_path / "Thư mục tiếng Việt có dấu"
+    exp_dir = unicode_root / "experiments" / "exp_uni"
+    (exp_dir / "frames").mkdir(parents=True)
+    (exp_dir / "faces").mkdir(parents=True)
+
+    img = np.full((64, 64, 3), 180, dtype=np.uint8)
+    frames = []
+    for i in range(1, 4):
+        frame_rel = f"frames/{i:06d}.jpg"
+        face_rel = f"faces/{i:06d}_face_001.jpg"
+        assert _write_and_verify_jpeg(exp_dir / frame_rel, img, 90)
+        assert _write_and_verify_jpeg(exp_dir / face_rel, img, 90)
+        assert read_image_bgr(exp_dir / frame_rel) is not None
+        frames.append({"path": frame_rel, "faces": [{"path": face_rel, "valid": True}]})
+    (exp_dir / "metadata.json").write_text(
+        json.dumps({"preprocessing": {}, "frames": frames}),
+        encoding="utf-8",
+    )
+
+    # Nạp Haar Cascade an toàn kể cả khi .venv nằm trong đường dẫn Unicode trên Windows
+    assert OpenCVFaceDetector().extract_face(img) is None
+    assert OpenCVMultiFaceDetector().detect_faces(img) == []
+
+    batch = load_face_batch(exp_dir, input_size=224)
+    assert batch.shape == (3, 3, 224, 224)
+
+    settings = _make_settings(deepfake_min_faces=3, deepfake_threshold=0.5)
+    ctx = RunContext(settings, "exp_uni", unicode_root, timeout_seconds=10.0)
+    outcome = analyze_experiment_dir(exp_dir, ctx, frame_limit=3, scorer=_StubScorer([0.8, 0.85, 0.9]))
+    assert outcome.frames_analyzed == 3 and outcome.faces_detected == 3 and outcome.verdict == "suspected"
