@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import json
 from pathlib import Path
 
 import cv2
@@ -71,6 +72,30 @@ def _create_frames(storage: Path, exp_id: str, count: int, *, bright: bool = Tru
         encoding="utf-8",
     )
     return exp_dir
+
+
+def test_tv2_frames_with_extra_faces_do_not_get_extra_weight(tmp_path: Path):
+    exp_dir = _create_frames(tmp_path, "exp_multi", 3)
+    frames = []
+    for index, count in enumerate((3, 1, 1), start=1):
+        frame = f"frames/{index:06d}.jpg"
+        faces = []
+        for face_index in range(count):
+            face = exp_dir / "faces" / f"{index}_{face_index}.jpg"
+            face.parent.mkdir(exist_ok=True)
+            assert cv2.imwrite(str(face), np.zeros((16, 16, 3), dtype=np.uint8))
+            faces.append({"path": face.relative_to(exp_dir).as_posix(), "valid": True})
+        frames.append({"path": frame, "faces": faces})
+    (exp_dir / "metadata.json").write_text(json.dumps({"preprocessing": {}, "frames": frames}), encoding="utf-8")
+    settings = _make_settings(deepfake_min_faces=5, deepfake_threshold=0.5)
+    ctx = RunContext(settings, "exp_multi", tmp_path, timeout_seconds=5)
+
+    outcome = analyze_experiment_dir(exp_dir, ctx, frame_limit=3, scorer=_StubScorer([0.8, 0.9, 1, 0.1, 0.2]))
+
+    assert outcome.faces_detected == 5
+    assert outcome.frame_scores == pytest.approx((0.9, 0.1, 0.2))
+    assert outcome.suspicion_score == pytest.approx(0.2)
+    assert outcome.verdict == "not_detected"
 
 
 # ---- Quy tắc phụ thuộc SPEC 5.4 ----

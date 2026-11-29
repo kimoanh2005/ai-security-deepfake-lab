@@ -41,7 +41,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
 from app.core.errors import AppError
-from app.models import Experiment, ExperimentEvent, IdempotencyKey, Lab, PromptCase, PromptRun
+from app.models import Experiment, ExperimentEvent, IdempotencyKey, Lab, MediaAsset, PromptCase, PromptRun
 from app.models import LabResult as LabResultRow  # bảng lab_results; LabResult của service là dataclass khác
 from app.models.database import now_iso
 from app.services.base import (
@@ -50,6 +50,7 @@ from app.services.base import (
     LabRunError,
     LabService,
     LabValidationError,
+    MediaRef,
     RunContext,
 )
 from app.services.guard import check_records, run_guard
@@ -235,25 +236,48 @@ class Orchestrator:
             lab = db.get(Lab, exp.lab_id)
             lab_code, ceiling, service_key = lab.code, lab.status, lab.service_key
             config = dict(exp.input_data)
+            media_assets: dict[str, MediaRef] | None = None
+            asset_id = config.get("asset_id")
+            if isinstance(asset_id, str):
+                media_assets = {}
+                media = db.get(MediaAsset, asset_id)
+                if media is not None:
+                    media_assets[asset_id] = MediaRef(
+                        asset_id=media.id,
+                        file_path=media.file_path,
+                        mime_type=media.mime_type,
+                        file_size=media.file_size,
+                        sha256=media.sha256,
+                        meta=dict(media.meta_json or {}),
+                    )
             exp.state = "running"
             exp.started_at = now_iso()
             db.add(ExperimentEvent(experiment_id=exp_id, level="info", event_type="job_started", message="Bắt đầu chạy."))
             db.commit()
         self._busy = True
         try:
-            self._execute(exp_id, lab_code, ceiling, service_key, config)
+            self._execute(exp_id, lab_code, ceiling, service_key, config, media_assets=media_assets)
         except Exception:
             log.exception("Lỗi khi hoàn tất job %s", exp_id)
             self._fail(exp_id, "INTERNAL_ERROR", "Lỗi nội bộ khi xử lý job.", "job_failed")
 
-    def _execute(self, exp_id: str, lab_code: str, ceiling: str, service_key: str, config: dict[str, Any]) -> None:
+    def _execute(
+        self,
+        exp_id: str,
+        lab_code: str,
+        ceiling: str,
+        service_key: str,
+        config: dict[str, Any],
+        *,
+        media_assets: Mapping[str, MediaRef] | None = None,
+    ) -> None:
         service = self._services.get(service_key)
         if service is None:
             log.error("Lab %s trỏ tới service_key %r không có trong registry", lab_code, service_key)
             self._fail(exp_id, "INTERNAL_ERROR", "Lab chưa có service cài đặt.", "job_failed")
             return
         timeout = self._settings.job_timeout_for(lab_code)
-        ctx = RunContext(self._settings, exp_id, Path(self._settings.storage_path), timeout)
+        ctx = RunContext(self._settings, exp_id, Path(self._settings.storage_path), timeout, media_assets=media_assets)
         outcome, value = self._run_service(service, ctx, config, timeout)
         events = list(ctx.events)
 

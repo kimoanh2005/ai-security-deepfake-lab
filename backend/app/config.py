@@ -1,10 +1,12 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[1]  # thư mục backend/
+GeneratedModelProfile = Literal["vit", "detector_v2", "detectra"]
 
 
 class Settings(BaseSettings):
@@ -37,7 +39,18 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=50, ge=1)              # dung lượng tối đa một tệp tải lên (FR-DF-01)
     max_video_seconds: float = Field(default=60.0, gt=0)      # độ dài tối đa video tải lên
     ffprobe_timeout: float = Field(default=10.0, gt=0)        # giây; quá hạn coi như tệp không đọc được
+    ffmpeg_timeout: float = Field(default=30.0, gt=0)         # giây; quá hạn tách âm thanh FFmpeg (TV2, D-03)
     max_frames: int = Field(default=24, ge=1)                 # số khung hình tối đa mỗi video (Deepfake)
+    # Cấu hình tiền xử lý video (TV2, SPEC 9.3, FR-DF-03). Mọi tham số tập trung tại đây, tránh hard-code.
+    preprocess_sampling_strategy: Literal["uniform", "fps", "interval"] = "uniform"
+    preprocess_sample_fps: float = Field(default=1.0, gt=0, le=60.0)       # dùng khi strategy=fps
+    preprocess_frame_interval: int = Field(default=1, ge=1)                # dùng khi strategy=interval
+    preprocess_max_image_dim: int = Field(default=1280, ge=64, le=4096)    # cạnh dài tối đa của ảnh khung hình
+    preprocess_jpeg_quality: int = Field(default=90, ge=50, le=100)        # chất lượng JPEG khi lưu frame/face
+    preprocess_face_margin: float = Field(default=0.2, ge=0.0, le=1.0)     # lề mở rộng quanh bbox mặt (khớp TV3)
+    preprocess_min_face_size: int = Field(default=40, ge=16, le=1024)      # kích thước tối thiểu (px) của mặt hợp lệ
+    preprocess_min_face_laplacian_var: float = Field(default=0.0, ge=0.0)  # ngưỡng sắc nét Laplacian (0 = tắt lọc mờ)
+    preprocess_max_faces_per_frame: int = Field(default=10, ge=1, le=50)   # số mặt tối đa xử lý trên mỗi khung hình
     # Cấu hình detector Deepfake (TV3, FR-DF-04/05). Để trống deepfake_model_path = chưa tích hợp (not_integrated).
     deepfake_model_path: str = ""                           # đường dẫn tệp .onnx cục bộ (không commit lên Git)
     deepfake_model_name: str = ""                           # tên & phiên bản mô hình hiển thị trong kết quả
@@ -45,6 +58,10 @@ class Settings(BaseSettings):
     deepfake_threshold: float = Field(default=0.5, ge=0.0, le=1.0)  # ngưỡng phân loại suspected / not_detected
     deepfake_min_faces: int = Field(default=3, ge=1)        # số khung hình có mặt tối thiểu; thiếu → insufficient_data
     deepfake_input_size: int = Field(default=224, ge=32, le=1024)   # kích thước ảnh đầu vào của mô hình ONNX
+    ai_image_model_path: str = ""
+    ai_image_model_sha256: str = ""
+    ai_image_model_profile: GeneratedModelProfile = "vit"
+    ai_decision_profile_path: str = ""
     max_pi_calls: int = Field(default=60, ge=1)               # số lần gọi mô hình tối đa mỗi experiment (FR-PI-09)
     max_events_per_experiment: int = Field(default=200, ge=1)  # chống một Lab lỗi vòng lặp làm phình CSDL
     max_result_bytes: int = Field(default=262144, ge=1024)    # kích thước tối đa result (G7), 256 KiB

@@ -2,8 +2,7 @@
 
 Đầu vào:
 - `--manifest`: đường dẫn `datasets/demo/MANIFEST.csv` (kiểm bắt buộc `consent_ref`, `label`, `source`).
-- `--frames-root`: thư mục chứa các thư mục con theo tên mẫu (hoặc `stem` của filename), mỗi thư mục chứa `frames/*.jpg`
-  (hoặc trực tiếp các ảnh `.jpg`/`.png`) đúng định dạng đầu ra TV2 → TV3.
+- `--frames-root`: thư mục chứa `<filename>/frames/*.jpg` theo đầu ra TV2.
 - `--model-path`: tệp `.onnx` cục bộ (kèm `--model-sha256` để kiểm toàn vẹn nếu có).
 
 Đầu ra:
@@ -16,6 +15,7 @@ from __future__ import annotations
 import argparse
 import csv
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,22 +27,30 @@ from app.config import Settings  # noqa: E402
 from app.services.base import RunContext  # noqa: E402
 from app.services.deepfake_detector import (  # noqa: E402
     OnnxDeepfakeScorer,
-    OpenCVFaceDetector,
     VideoEvalRow,
     analyze_experiment_dir,
     evaluate_predictions,
     load_manifest,
+    read_preprocess_metadata,
     render_evaluation_markdown,
     sweep_thresholds,
 )
 
 
-def _find_sample_exp_dir(frames_root: Path, filename: str) -> Path | None:
-    """Hỗ trợ cấu trúc `<frames_root>/<stem>/frames/` hoặc `<frames_root>/<filename>/frames/`."""
-    stem = Path(filename).stem
-    for candidate in (frames_root / stem, frames_root / filename):
-        if (candidate / "frames").is_dir():
-            return candidate
+def _find_sample_exp_dir(frames_root: Path, filename: str, *, allow_legacy: bool) -> Path | None:
+    """Ưu tiên đường dẫn đầy đủ. Chỉ dùng thư mục stem cũ cho tên gốc duy nhất."""
+    relative = Path(filename)
+    if relative.anchor or not relative.parts or ".." in relative.parts:
+        return None
+    root = frames_root.resolve()
+    exact = root / relative
+    if exact.resolve() == exact and (exact / "frames").is_dir():
+        return exact
+    legacy = root / relative.stem
+    if allow_legacy and legacy.resolve() == legacy and (legacy / "frames").is_dir():
+        meta = read_preprocess_metadata(legacy)
+        if not str(meta.get("experiment_id", "")).startswith("batch_") or meta.get("asset_id") == filename:
+            return legacy
     return None
 
 
@@ -116,7 +124,6 @@ def main(argv: list[str] | None = None) -> int:
         expected_sha256=args.model_sha256,
         input_size=args.input_size,
     )
-    face_detector = OpenCVFaceDetector()
     settings = Settings(
         _env_file=None,
         jwt_secret="eval-cli-placeholder-0123456789abcdef",
@@ -126,18 +133,19 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     rows: list[VideoEvalRow] = []
+    stem_counts = Counter(Path(item.filename).stem.casefold() for item in items)
     for item in items:
-        exp_dir = _find_sample_exp_dir(args.frames_root, item.filename)
+        stem = Path(item.filename).stem
+        exp_dir = _find_sample_exp_dir(args.frames_root, item.filename, allow_legacy=stem_counts[stem.casefold()] == 1)
         if exp_dir is None:
             print(f"[BỎ QUA] Không tìm thấy thư mục frames/ cho mẫu: {item.filename}", file=sys.stderr)
             continue
-        ctx = RunContext(settings, f"eval_{Path(item.filename).stem}", args.frames_root, timeout_seconds=300.0)
+        ctx = RunContext(settings, f"eval_{item.filename}", args.frames_root, timeout_seconds=300.0)
         outcome = analyze_experiment_dir(
             exp_dir,
             ctx,
             frame_limit=args.frame_limit,
             scorer=scorer,
-            face_detector=face_detector,
             threshold=args.threshold,
             min_faces=args.min_faces,
         )
@@ -179,4 +187,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     raise SystemExit(main())
