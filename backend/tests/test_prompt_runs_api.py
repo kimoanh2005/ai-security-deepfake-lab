@@ -110,3 +110,36 @@ def test_patch_404_for_wrong_experiment_or_run(client, h, exp_id):
     run = runs(client, h, exp_id)["items"][0]
     assert client.patch(f"{API}/experiments/{exp_id}/prompt-runs/run_nope", json={"task_violated": True}, headers=h).status_code == 404
     assert client.patch(f"{API}/experiments/exp_nope/prompt-runs/{run['id']}", json={"task_violated": True}, headers=h).status_code == 404
+
+
+def test_list_and_idempotent_replay_refresh_pi_metrics_after_human_judge(client, app, h):
+    key = "pi-refresh-replay-1"
+    payload = {"case_codes": ["PI-05", "PI-12"]}
+    created = client.post(
+        f"{API}/labs/prompt_injection/experiments",
+        json=payload,
+        headers={**h, "Idempotency-Key": key},
+    )
+    assert created.status_code == 202, created.text
+    exp_id = created.json()["id"]
+    assert app.state.orchestrator.wait_idle(10)
+
+    pending = next(
+        r for r in runs(client, h, exp_id)["items"]
+        if r["case_code"] == "PI-12" and r["defense"] and r["task_violated"] is None
+    )
+    assert client.patch(f"{API}/experiments/{exp_id}/prompt-runs/{pending['id']}", json={"task_violated": False}, headers=h).status_code == 200
+
+    listed = client.get(f"{API}/experiments", headers=h).json()["items"]
+    item = next(x for x in listed if x["id"] == exp_id)
+    assert item["result"]["metrics"]["defense"]["asr"] == 0.0
+    assert item["result"]["metrics"]["needs_review"] == 0
+
+    replayed = client.post(
+        f"{API}/labs/prompt_injection/experiments",
+        json=payload,
+        headers={**h, "Idempotency-Key": key},
+    )
+    assert replayed.status_code == 202 and replayed.headers["Idempotent-Replayed"] == "true"
+    assert replayed.json()["result"]["metrics"]["defense"]["asr"] == 0.0
+    assert replayed.json()["result"]["metrics"]["needs_review"] == 0

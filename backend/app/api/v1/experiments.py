@@ -170,7 +170,7 @@ def create_experiment(
         # Trả trạng thái hiện tại (có thể đã done) thay vì ảnh chụp lúc tạo.
         exp, lab_code, result_row = _load(db, exp.id)
         response.headers["Idempotent-Replayed"] = "true"
-        return experiment_out(exp, lab_code, result_row)
+        return _refresh_pi_metrics(db, experiment_out(exp, lab_code, result_row))
     return experiment_out(exp, code)
 
 
@@ -249,7 +249,11 @@ def list_experiments(
     results = {}
     if ids:
         results = {r.experiment_id: r for r in db.scalars(select(LabResultRow).where(LabResultRow.experiment_id.in_(ids)))}
-    return collection([experiment_out(exp, code, results.get(exp.id)) for exp, code in rows], params, total)
+    return collection(
+        [_refresh_pi_metrics(db, experiment_out(exp, code, results.get(exp.id))) for exp, code in rows],
+        params,
+        total,
+    )
 
 
 # ---- một thử nghiệm ----
