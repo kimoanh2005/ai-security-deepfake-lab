@@ -70,7 +70,7 @@ def _get(db: Session, media_id: str) -> MediaAsset:
     responses=problem_responses({
         400: "MALFORMED_REQUEST: không phải multipart/form-data hoặc tên tệp không hợp lệ.",
         413: "FILE_TOO_LARGE: tệp vượt dung lượng tối đa.",
-        415: "UNSUPPORTED_MEDIA: không phải MP4/MOV/WebM hoặc không đọc được video (xác định theo nội dung, không theo đuôi).",
+        415: "UNSUPPORTED_MEDIA: không phải MP4/MOV/WebM/AVI hoặc không đọc được video (xác định theo nội dung, không theo đuôi).",
         422: "MISSING_CONSENT: thiếu `consent_ref`; VALIDATION_ERROR: trường khác không hợp lệ, tệp rỗng hoặc video quá dài.",
         503: "DEP_UNAVAILABLE: FFprobe chưa được cài trên máy chủ.",
     }),

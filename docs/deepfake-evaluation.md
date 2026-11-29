@@ -55,7 +55,9 @@ app/services/labs/deepfake.py            (LabService)
    DEEPFAKE_THRESHOLD=0.5
    DEEPFAKE_MIN_FACES=3
    DEEPFAKE_INPUT_SIZE=224
+   DEEPFAKE_OUTPUT_MODE=logit
    ```
+   *(Đặt `DEEPFAKE_OUTPUT_MODE=probability` nếu tệp `.onnx` đã có sẵn lớp Sigmoid/Softmax ở đầu ra cuối; mặc định `logit` áp sigmoid/softmax ổn định số học).*
 4. Sau khi có báo cáo đánh giá FPR/FNR/Precision bên dưới, `admin` nâng trần Lab:
    `PATCH /api/v1/labs/deepfake` với `{"status": "real"}`.
 
@@ -99,7 +101,7 @@ AI_IMAGE_MODEL_SHA256=2851ac1386acd399576a205efce6d9e10e4167363317b74fa8259065a9
 
 ### Gửi ảnh qua PowerShell
 
-Dùng token từ `POST /api/v1/auth/login`. Đổi `image/jpeg` thành `image/png` khi thử PNG.
+Dùng token từ `POST /api/v1/auth/login`. Để chấm điểm bằng mô hình thật, quản trị viên cần nâng trần Lab bằng `PATCH /api/v1/labs/deepfake` với `{"status": "real"}` (nếu chưa nâng sẽ trả `409 STATE_CONFLICT`). Mọi phản hồi đều kèm trường `warning` theo FR-DF-06. Đổi `image/jpeg` thành `image/png` khi thử PNG.
 
 ```powershell
 $api = 'http://127.0.0.1:8000/api/v1'

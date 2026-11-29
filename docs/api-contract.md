@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Tài liệu** | API-01 · Hợp đồng REST API (thay thế mục 8 của SPEC-01 v0.1) |
-| **Phiên bản** | 0.13 (`prompt-runs` GET/PATCH; ASR tính lại; xem phụ lục) |
-| **Ngày** | 23/11/2026 |
+| **Phiên bản** | 0.14 (`POST /labs/deepfake/image-analyses`, hỗ trợ `.avi` đồng bộ với mã) |
+| **Ngày** | 29/11/2026 |
 | **Người phụ trách** | TV1 |
 | **Đối tượng đọc** | TV2, TV3, TV4 (cài đặt `LabService`), TV5 (gọi API) |
 | **Nguồn chuẩn khi mâu thuẫn** | Tài liệu này; sau đó là `/openapi.json` do FastAPI sinh ra từ mã |
@@ -26,6 +26,7 @@ Tài liệu mô tả **hợp đồng đích**. Không phải endpoint nào cũng
 | Hệ thống | `GET /health` | **Đã có** (6.8) | T-10 |
 | Sandbox | `GET/POST /sandbox/echo` | **Đã có** (6.9) | T-12 |
 | Media | `POST/GET /media-assets`, `/{id}` (ETag/304), `/{id}/content`, `DELETE` (admin) | **Đã có** (5.1); mẫu `origin=sample` chưa được nạp (cần `datasets/demo/MANIFEST.csv`) | T-13 |
+| Ảnh Deepfake | `POST /labs/deepfake/image-analyses` | **Đã có** (5.2, hỗ trợ `analysis=face\|ai_generated`, trần `labs.status="real"` khi chấm điểm thật) | TV3 |
 | Kịch bản/ca | `/labs/{lab}/scenarios`, `/labs/prompt_injection/cases` | Chưa có (cần TV4 cung cấp nội dung) | sau T-09 |
 | Khác | `artifacts`, `verification`, `DELETE`, `models`, `users` | Chưa có (ưu tiên S/C) | sau MVP |
 | Prompt Injection | `GET`/`PATCH /experiments/{id}/prompt-runs` | Đã có | ASR trong `GET /experiments/{id}` và báo cáo được tính lại từ `prompt_runs` sau khi chấm tay (FR-PI-07) |
@@ -83,6 +84,7 @@ Các điểm **chưa nằm trong SP A.5.3**: SP chỉ liệt kê "API tối thi�
 │   └─ {lab}                        deepfake | prompt_injection | api_lab | poisoning
 │       ├─ scenarios                (deepfake, api_lab)
 │       ├─ cases                    (prompt_injection)
+│       ├─ image-analyses           (deepfake, POST: phân tích 1 ảnh JPG/PNG đồng bộ)
 │       └─ experiments   ← POST: tạo (chạy) một thử nghiệm
 ├─ experiments                      (lịch sử, đọc chung mọi Lab)
 │   └─ {id}
@@ -275,7 +277,7 @@ Content-Type: application/json
 
 Hành vi đã cài (T-13):
 
-- Loại tệp xác định theo **nội dung** (magic bytes): MP4, MOV, WebM; đuôi và `Content-Type` do client gửi bị bỏ qua. Sai loại hoặc ffprobe không đọc được/không có luồng video → `415 UNSUPPORTED_MEDIA`.
+- Loại tệp xác định theo **nội dung** (magic bytes): MP4, MOV, WebM, AVI; đuôi và `Content-Type` do client gửi bị bỏ qua. Sai loại hoặc ffprobe không đọc được/không có luồng video → `415 UNSUPPORTED_MEDIA`.
 - Dung lượng tối đa `MAX_UPLOAD_MB` (mặc định 50) → `413 FILE_TOO_LARGE` (kiểm cả `Content-Length` khai báo lẫn khi đọc luồng). Độ dài tối đa `MAX_VIDEO_SECONDS` (mặc định 60) → `422 VALIDATION_ERROR`.
 - Thiếu hoặc rỗng `consent_ref` → `422 MISSING_CONSENT`; `label` phải là `original|synthetic`, `source` bắt buộc, văn bản tối đa 500 ký tự, thiếu `file` → `422 VALIDATION_ERROR`; không phải `multipart/form-data` → `400 MALFORMED_REQUEST`.
 - Tệp lưu trong `storage/` với tên ngẫu nhiên (tên client không dùng); `GET .../content` trả `Content-Disposition: attachment; filename="<id>.<đuôi>"`.
@@ -287,14 +289,29 @@ Mẫu có sẵn (`origin:"sample"`) được nạp từ `datasets/demo/MANIFEST.
 
 ### 5.2. Deepfake
 
+**Video (bất đồng bộ qua worker):**
+
 ```http
 POST /api/v1/labs/deepfake/experiments
 Content-Type: application/json
 
-{ "asset_id": "med_9b1e...", "frame_limit": 24 }
+{ "asset_id": "med_9b1e...", "frame_limit": 24, "analysis": "face" }
 ```
 
-`asset_id` dạng `med_…`; `frame_limit` là số nguyên 1…`MAX_FRAMES` (mặc định `MAX_FRAMES`).
+`asset_id` dạng `med_…`; `frame_limit` là số nguyên 1…`MAX_FRAMES` (mặc định `MAX_FRAMES`); `analysis` tùy chọn: `"face"` (mặc định) hoặc `"ai_generated"`.
+
+**Ảnh đơn (đồng bộ, `Cache-Control: no-store`):**
+
+```http
+POST /api/v1/labs/deepfake/image-analyses?analysis=face
+Content-Type: image/jpeg
+<dữ liệu nhị phân JPG/PNG, tối đa 10 MB và 25 triệu điểm ảnh>
+```
+
+- Tham số truy vấn `analysis`: `face` (mặc định) hoặc `ai_generated`; tham số lạ → `422 VALIDATION_ERROR`.
+- Áp dụng `control_limit` + `heavy_limit` và yêu cầu JWT Bearer.
+- Trả `200 OK` kèm `warning` cố định (FR-DF-06): `status ∈ {scored, no_face, model_not_configured}`, `suspicion_score`, (với `ai_generated` kèm `model`, `verdict`, `decision_reason`).
+- Khi mô hình thật được cấu hình để chấm điểm, Lab Deepfake phải ở trạng thái `real` (`PATCH /api/v1/labs/deepfake`); nếu chưa nâng trần → `409 STATE_CONFLICT`. Lab bị tắt → `409 LAB_DISABLED`. Sai loại ảnh → `415 UNSUPPORTED_MEDIA`, quá 10 MB/25 MP → `413 FILE_TOO_LARGE`, ảnh hỏng → `422 INVALID_IMAGE`, lỗi nạp/suy luận mô hình → `503 DEP_UNAVAILABLE`.
 
 ### 5.3. Prompt Injection
 
@@ -765,3 +782,4 @@ Tiêu chí hoàn thành của hợp đồng: `/openapi.json` sinh ra khớp tài
 | 0.11 | 22/11/2026 | `Idempotency-Key` cho `POST /labs/{lab}/experiments` (mục 8): phát lại trả cùng experiment + `Idempotent-Replayed`, khác Lab/thân → `422 IDEMPOTENCY_KEY_REUSED`; bảng `idempotency_keys` (migration 0003) |
 | 0.12 | 22/11/2026 | OpenAPI: mọi lỗi 4xx/5xx của `/api/v1` mô tả bằng `application/problem+json` (`ProblemDetails`), bỏ `HTTPValidationError`; không đổi hành vi API |
 | 0.13 | 23/11/2026 | Tích hợp TV4: `GET`/`PATCH /experiments/{id}/prompt-runs` đã cài (6.5); `links.prompt_runs` cho experiment `prompt_injection`; `metrics` của `GET /experiments/{id}` và `/report` tính lại từ `prompt_runs` (ASR `null` đến khi mọi lượt tấn công của nhánh có kết luận); `scenario_code` của `api_lab` là `burst-N`; mã ca Prompt Injection `PI-01…PI-14` |
+| 0.14 | 29/11/2026 | Tài liệu hóa `POST /labs/deepfake/image-analyses` (`analysis=face\|ai_generated`, `control_limit` + `heavy_limit`, trần `labs.status="real"`, cảnh báo `warning`, chặn query lạ); đồng bộ danh sách định dạng media-assets gồm MP4/MOV/WebM/AVI |

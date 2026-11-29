@@ -98,7 +98,7 @@ def receive_upload(stream: BinaryIO, storage: Path, max_bytes: int, *, user_id: 
             raise reject(422, "VALIDATION_ERROR", "Tệp rỗng.", reason="empty", user_id=user_id)
         mime = sniff_mime(head)
         if mime is None:
-            raise reject(415, "UNSUPPORTED_MEDIA", "Chỉ nhận video MP4, MOV hoặc WebM (xác định theo nội dung tệp).",
+            raise reject(415, "UNSUPPORTED_MEDIA", "Chỉ nhận video MP4, MOV, WebM hoặc AVI (xác định theo nội dung tệp).",
                          reason="bad_magic", user_id=user_id, size=size)
         return StoredUpload(tmp, size, digest.hexdigest(), mime)
     except BaseException:

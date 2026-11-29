@@ -123,7 +123,8 @@ def test_openapi_has_unique_operation_ids_and_documented_endpoints(client):
     expected = {
         ("post", "/api/v1/auth/login"), ("get", "/api/v1/users/me"), ("get", "/api/v1/health"),
         ("get", "/api/v1/labs"), ("get", "/api/v1/labs/{code}"), ("patch", "/api/v1/labs/{code}"),
-        ("post", "/api/v1/labs/{code}/experiments"), ("get", "/api/v1/experiments"), ("get", "/api/v1/experiments/{exp_id}"),
+        ("post", "/api/v1/labs/{code}/experiments"), ("post", "/api/v1/labs/deepfake/image-analyses"),
+        ("get", "/api/v1/experiments"), ("get", "/api/v1/experiments/{exp_id}"),
         ("get", "/api/v1/experiments/{exp_id}/events"), ("get", "/api/v1/experiments/{exp_id}/report"),
         ("post", "/api/v1/media-assets"), ("get", "/api/v1/media-assets"), ("get", "/api/v1/media-assets/{media_id}"),
         ("get", "/api/v1/media-assets/{media_id}/content"), ("delete", "/api/v1/media-assets/{media_id}"),
