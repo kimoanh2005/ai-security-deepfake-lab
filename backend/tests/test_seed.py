@@ -50,3 +50,22 @@ def test_seed_rejects_short_password_and_missing_tables(app, tmp_path):
     with pytest.raises(SystemExit):
         run_seed(empty, {}, out=lambda _: None)
     empty.dispose()
+
+
+def test_load_seed_env_reads_dotenv_and_prefers_process_env(tmp_path, monkeypatch):
+    from app.seed import load_seed_env
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "SEED_ADMIN_EMAIL=boss@lab.local\n"
+        "SEED_ADMIN_PASSWORD=dotenv-admin-pass\n"
+        "SEED_USER_PASSWORD=dotenv-user-pass\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("SEED_ADMIN_PASSWORD", raising=False)
+    monkeypatch.setenv("SEED_USER_PASSWORD", "process-user-pass")
+
+    loaded = load_seed_env(env_file)
+    assert loaded["SEED_ADMIN_EMAIL"] == "boss@lab.local"
+    assert loaded["SEED_ADMIN_PASSWORD"] == "dotenv-admin-pass"
+    assert loaded["SEED_USER_PASSWORD"] == "process-user-pass"

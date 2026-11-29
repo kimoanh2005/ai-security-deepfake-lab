@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import os
 import secrets
+from pathlib import Path
 from typing import Callable, Mapping
 
+from dotenv import dotenv_values
 from sqlalchemy import inspect, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from app.config import get_settings
+from app.config import BASE_DIR, get_settings
 from app.core.db import make_engine, make_session_factory
 from app.core.security import DEFAULT_ROUNDS, hash_password
 from app.models import Lab, PromptCase, User
@@ -111,10 +113,22 @@ def run_seed(
                 out(f"Đã có {role}: {email.strip().lower()}")
 
 
+def load_seed_env(env_file: Path | None = None) -> dict[str, str]:
+    """Đọc cấu hình SEED_* từ `backend/.env` rồi gộp với `os.environ` (biến tiến trình được ưu tiên hơn)."""
+    path = BASE_DIR / ".env" if env_file is None else env_file
+    merged: dict[str, str] = {}
+    if path.is_file():
+        for key, value in dotenv_values(path).items():
+            if value is not None:
+                merged[key] = value
+    merged.update(os.environ)
+    return merged
+
+
 def main() -> None:
     engine = make_engine(get_settings().db_file)
     try:
-        run_seed(engine, os.environ)
+        run_seed(engine, load_seed_env())
     finally:
         engine.dispose()
 
