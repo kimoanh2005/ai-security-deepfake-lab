@@ -32,12 +32,12 @@ def test_seed_does_not_override_admin_changes(app):
     run_seed(app.state.engine, ENV, out=lambda _: None, rounds=4)
     with app.state.session_factory() as db:
         lab = db.scalar(select(Lab).where(Lab.code == "poisoning"))
-        lab.enabled, lab.status = 1, "simulated"
+        lab.enabled, lab.status = 0, "planned"
         db.commit()
     run_seed(app.state.engine, ENV, out=lambda _: None, rounds=4)
     with app.state.session_factory() as db:
         lab = db.scalar(select(Lab).where(Lab.code == "poisoning"))
-        assert (lab.enabled, lab.status) == (1, "simulated")
+        assert (lab.enabled, lab.status) == (0, "planned")
 
 
 def test_seed_rejects_short_password_and_missing_tables(app, tmp_path):

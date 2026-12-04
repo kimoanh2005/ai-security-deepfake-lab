@@ -60,7 +60,7 @@ Các câu hỏi mở ở phần phân tích hướng đi trước đó được 
 | ID | Quyết định **[ĐỀ XUẤT]** | Lý do | Nếu đổi thì ảnh hưởng |
 |---|---|---|---|
 | D-01 | **Hướng 2 (cân bằng):** dùng `LabService` + vòng đời experiment + `result_kind`; hoãn RBAC chi tiết và hash-model đến khi có detector | Vừa tích hợp ổn vừa kịp 6 tuần | Chọn hướng 3: thêm 2 vai trò, `model_registry` từ đầu (+~3–4 ngày) |
-| D-02 | **Lab 04 Data Poisoning ra khỏi MVP**, giữ `status=planned` | SP gọi là "nâng cao, nếu kịp"; chưa có người phụ trách | Nếu giao cho ai đó: thêm FR-PO-* |
+| D-02 | **Quyết định ban đầu:** Lab 04 ra khỏi MVP. **Cập nhật khi hoàn thiện:** cho phép mô phỏng `simulated` có giới hạn trên dữ liệu tổng hợp tạo trong bộ nhớ; không dùng dataset, tệp hay mục tiêu bên ngoài | Yêu cầu hoàn thiện dự án; giữ nhãn simulated để không khẳng định kết quả trên dữ liệu thật | Thay đổi này không bổ sung xử lý dữ liệu poisoning ngoài sandbox |
 | D-03 | **Âm thanh:** MVP chỉ xử lý hình; khi video có âm thanh thì tách và lưu tệp, **không phân tích**, ghi vào `limitations` | SP A.4.1 chỉ đòi hỏi "tách âm thanh (nếu có)" | Phân tích âm thanh cần TV3 thêm mô hình riêng |
 | D-04 | **Hàng đợi job:** một worker thread trong tiến trình FastAPI, xử lý tuần tự | Một máy, SQLite, tránh Celery/Redis trên Windows | Nhiều worker cần đổi cơ chế khóa ghi |
 | D-05 | **Vai trò MVP: 2** (`admin`, `user`); cột `role` vẫn có để mở rộng `reviewer` | SP A.12: MVP chưa có detector nên chưa có điểm số để che | Có detector → thêm `reviewer`, che `suspicion_score` cho `user` |
@@ -238,7 +238,7 @@ Mỗi yêu cầu có tiêu chí chấp nhận (**AC**) kiểm chứng được. 
 │                                                          ├ deepfake  TV2+TV3 │
 │  [Cổng 3]  result_guard ◄── LabResult ◄──────────────────├ prompt    TV4     │
 │            (nhãn, limitations, khóa cấm, ceiling)        ├ api_lab   TV4     │
-│                                                          └ poisoning (planned)│
+│                                                          └ poisoning (simulated)│
 │  /sandbox/*  (đối tượng thử, bộ đếm riêng) ◄── HTTP thật ── api_lab          │
 └──────────────────────────────────────────────────────────────────────────────┘
         storage/ (uploads, frames, exports)        Ollama @ Colab qua HTTPS (chỉ PI)

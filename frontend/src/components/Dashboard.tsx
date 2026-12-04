@@ -6,8 +6,6 @@ import {
   Bot,
   Check,
   ChevronRight,
-  Clock3,
-  FileVideo2,
   FlaskConical,
   History,
   LayoutDashboard,
@@ -36,6 +34,7 @@ import {
   type Lab,
   type UserProfile,
 } from '../services/api'
+import LabWorkspace from './LabWorkspace'
 
 const labPresentation = [
   {
@@ -71,11 +70,11 @@ const labPresentation = [
   {
     code: 'poisoning',
     shortName: 'Data Poisoning',
-    description: 'Khu vực mở rộng dành cho thử nghiệm nâng cao.',
-    detail: 'Lab đang ở trạng thái dự kiến (ngoài phạm vi MVP), chưa có quy trình kiểm thử được kích hoạt.',
+    description: 'So sánh mô hình trên dữ liệu tổng hợp sạch và dữ liệu train bị đổi nhãn.',
+    detail: 'Mô phỏng an toàn trong bộ nhớ: tập test luôn được giữ sạch, kết quả có thể lặp lại theo seed.',
     icon: FlaskConical,
     tone: 'green',
-    capabilities: ['Ngoài phạm vi MVP (planned)'],
+    capabilities: ['Dữ liệu tổng hợp, không nhận tệp', 'So sánh Accuracy / Precision / Recall / F1', 'Tập test sạch và seed lặp lại'],
   },
 ]
 
@@ -173,7 +172,7 @@ function Overview({ labs, experimentsTotal, selectedLabCode, onSelectLab, onBrow
           <div><span className="eyebrow">MÔ-ĐUN THỰC HÀNH</span><h2>Các phòng Lab</h2></div>
           <button className="text-button" onClick={onBrowseLabs}>Xem tất cả <ArrowRight size={15} /></button>
         </div>
-        <LabGrid labs={labs.slice(0, 3)} selectedLabCode={selectedLabCode} onSelectLab={onSelectLab} />
+        <LabGrid labs={labs.slice(0, 4)} selectedLabCode={selectedLabCode} onSelectLab={onSelectLab} />
       </section>
 
       <section className="notice-strip">
@@ -248,69 +247,6 @@ function LabGrid({
         )
       })}
     </div>
-  )
-}
-
-function LabDetail({ lab, index }: { lab: Lab; index: number }) {
-  const presentation = getLabPresentation(lab)
-  const Icon = presentation.icon
-  const labNumber = lab.id ?? index + 1
-
-  return (
-    <section className="detail-view">
-      <div className="detail-hero">
-        <span className={`lab-icon large ${presentation.tone}`}><Icon size={25} /></span>
-        <div>
-          <span className="eyebrow">
-            LAB {String(labNumber).padStart(2, '0')} · {lab.code} · {statusLabel(lab.status)}
-            {!lab.enabled ? ' · ĐANG TẮT' : ''}
-          </span>
-          <h1>{lab.name}</h1>
-          <p>{lab.description || presentation.detail}</p>
-        </div>
-      </div>
-      <div className="detail-columns">
-        <article className="content-card">
-          <div className="card-title"><FileVideo2 size={17} /><h2>Phạm vi chức năng</h2></div>
-          <ul className="capability-list">
-            {presentation.capabilities.map((capability) => (
-              <li key={capability}><span className="list-check"><Check size={13} /></span>{capability}</li>
-            ))}
-          </ul>
-          <div className="integration-callout">
-            <ShieldAlert size={18} />
-            <p>
-              <strong>Giao diện thao tác Lab đang hoàn thiện.</strong> API backend <code>/api/v1/labs/{lab.code}/experiments</code> đã sẵn sàng;
-              màn hình tải tệp, chạy thử nghiệm và chấm tay sẽ được tích hợp tiếp theo mà không giả lập kết quả.
-            </p>
-          </div>
-        </article>
-        <article className="content-card">
-          <div className="card-title"><Activity size={17} /><h2>Trạng thái tích hợp</h2></div>
-          <div className="integration-row">
-            <span>Đăng ký Lab qua API</span>
-            <b className="good-state"><Check size={14} /> Đã kết nối</b>
-          </div>
-          <div className="integration-row">
-            <span>Trạng thái vận hành</span>
-            <b className={lab.enabled ? 'good-state' : 'waiting-state'}>
-              {lab.enabled ? <Check size={14} /> : <Clock3 size={14} />}
-              {lab.enabled ? 'Đang bật' : 'Đang tắt'}
-            </b>
-          </div>
-          <div className="integration-row">
-            <span>Trần nhãn kết quả (status)</span>
-            <b className={lab.status === 'real' ? 'good-state' : 'waiting-state'}>
-              {statusLabel(lab.status)} ({lab.status})
-            </b>
-          </div>
-          <div className="integration-row">
-            <span>Giao diện chạy thử nghiệm</span>
-            <b className="waiting-state"><Clock3 size={14} /> Chưa tích hợp UI</b>
-          </div>
-        </article>
-      </div>
-    </section>
   )
 }
 
@@ -409,6 +345,7 @@ export default function Dashboard() {
   const [healthOffline, setHealthOffline] = useState(false)
   const [selectedLabCode, setSelectedLabCode] = useState<string | null>(null)
   const [showAllLabs, setShowAllLabs] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
   const [loading, setLoading] = useState(() => Boolean(getStoredToken()))
   const [error, setError] = useState<string | null>(null)
   const [authNotice, setAuthNotice] = useState<string | null>(null)
@@ -513,16 +450,34 @@ export default function Dashboard() {
 
   const selectedLabIndex = labs.findIndex((lab) => lab.code === selectedLabCode)
   const selectedLab = selectedLabIndex >= 0 ? labs[selectedLabIndex] : undefined
-  const activePage = !authenticated ? 'login' : selectedLab ? 'lab' : showAllLabs ? 'labs' : 'overview'
+  const activePage = !authenticated ? 'login' : selectedLab ? 'lab' : showHistory ? 'history' : showAllLabs ? 'labs' : 'overview'
 
   function openDashboard() {
     setShowAllLabs(false)
+    setShowHistory(false)
     setSelectedLabCode(null)
   }
 
   function browseLabs() {
     setShowAllLabs(true)
+    setShowHistory(false)
     setSelectedLabCode(null)
+  }
+
+  function browseHistory() {
+    setShowAllLabs(false)
+    setShowHistory(true)
+    setSelectedLabCode(null)
+  }
+
+  function selectLab(code: string) {
+    setShowAllLabs(false)
+    setShowHistory(false)
+    setSelectedLabCode(code)
+  }
+
+  function updateLabInList(updatedLab: Lab) {
+    setLabs((current) => current.map((lab) => lab.code === updatedLab.code ? updatedLab : lab))
   }
 
   function handleLogout() {
@@ -533,6 +488,7 @@ export default function Dashboard() {
     setExperimentsTotal(null)
     setSelectedLabCode(null)
     setShowAllLabs(false)
+    setShowHistory(false)
     setError(null)
     setAuthNotice(null)
   }
@@ -575,14 +531,14 @@ export default function Dashboard() {
               <button
                 className={`nav-item ${selectedLabCode === lab.code ? 'selected' : ''}`}
                 key={lab.code}
-                onClick={() => setSelectedLabCode(lab.code)}
+                  onClick={() => selectLab(lab.code)}
               >
                 <Icon size={17} /><span className="nav-label">{presentation.shortName}</span>
               </button>
             )
           })}
-          <button className="nav-item nav-muted" disabled title="Màn hình lịch sử đang phát triển">
-            <History size={17} /> Lịch sử hoạt động <span className="soon-tag">SẮP CÓ</span>
+          <button className={`nav-item ${activePage === 'history' ? 'selected' : ''}`} onClick={browseHistory} disabled={!authenticated}>
+            <History size={17} /><span className="nav-label">Lịch sử hoạt động</span><span className="nav-active-mark" />
           </button>
         </nav>
 
@@ -617,6 +573,8 @@ export default function Dashboard() {
                 ? 'Đăng nhập'
                 : selectedLab
                   ? getLabPresentation(selectedLab).shortName
+                  : showHistory
+                    ? 'Lịch sử hoạt động'
                   : showAllLabs
                     ? 'Tất cả các Lab'
                     : 'Tổng quan'}
@@ -666,9 +624,18 @@ export default function Dashboard() {
                 </div>
               )}
               {selectedLab ? (
-                <LabDetail lab={selectedLab} index={selectedLabIndex} />
+                <LabWorkspace
+                  key={selectedLab.code}
+                  lab={selectedLab}
+                  index={selectedLabIndex}
+                  health={health}
+                  isAdmin={user?.role === 'admin'}
+                  onLabUpdated={updateLabInList}
+                />
+              ) : showHistory ? (
+                <LabWorkspace key="history" lab={null} health={health} />
               ) : showAllLabs ? (
-                <LabDirectory labs={labs} selectedLabCode={selectedLabCode} onSelectLab={setSelectedLabCode} />
+                <LabDirectory labs={labs} selectedLabCode={selectedLabCode} onSelectLab={selectLab} />
               ) : (
                 <Overview
                   labs={labs}

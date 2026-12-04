@@ -33,7 +33,7 @@ def test_list_labs_from_db_shape(client, app, make_user, login):
     assert body["total"] == 4 and body["page"] == 1 and body["page_size"] == 20
     by_code = {i["code"]: i for i in body["items"]}
     assert list(by_code) == ["deepfake", "prompt_injection", "api_lab", "poisoning"]
-    assert by_code["poisoning"]["status"] == "planned" and by_code["poisoning"]["enabled"] is False
+    assert by_code["poisoning"]["status"] == "simulated" and by_code["poisoning"]["enabled"] is True
     assert {i["status"] for i in body["items"]} <= {"real", "simulated", "planned"}
     assert by_code["prompt_injection"]["id"] == 2  # id số tạm (deprecated)
     assert by_code["deepfake"]["links"] == {"self": "/api/v1/labs/deepfake"}

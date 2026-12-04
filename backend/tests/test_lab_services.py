@@ -48,12 +48,13 @@ def test_record_columns_exist_in_orm():
     assert not {"id", "experiment_id", "case_id", "created_at"} & base.RECORD_COLUMNS["prompt_runs"]
 
 
-# ---- stub trả kết quả qua guard với đúng trần của Lab ----
+# ---- kết quả mô phỏng qua guard với đúng trần của Lab ----
 
 CASES = {
     "deepfake": {"asset_id": "med_abc123"},
     "prompt_injection": {"case_codes": ["PI-01", "PI-02"]},
     "api_lab": {"scenario_code": "burst-30"},
+    "poisoning": {"sample_count": 200, "poison_rate": 0.2, "random_seed": 17},
 }
 
 
@@ -164,5 +165,36 @@ def test_api_lab_defaults_and_rejects(settings):
 
 # ---- poisoning ----
 
-def test_poisoning_is_not_runnable(settings):
-    assert errors_of(get_service("poisoning"), {}, settings) == {""}
+def test_poisoning_defaults_and_validation(settings):
+    svc = get_service("poisoning")
+    assert svc.validate({}, settings) == {"sample_count": 400, "poison_rate": 0.2, "random_seed": 42}
+    for payload, field in (
+        ({"sample_count": 99}, "sample_count"),
+        ({"sample_count": 2001}, "sample_count"),
+        ({"sample_count": True}, "sample_count"),
+        ({"poison_rate": 0}, "poison_rate"),
+        ({"poison_rate": float("nan")}, "poison_rate"),
+        ({"poison_rate": True}, "poison_rate"),
+        ({"random_seed": -1}, "random_seed"),
+        ({"random_seed": True}, "random_seed"),
+        ({"url": "http://example.test"}, "url"),
+    ):
+        assert field in errors_of(svc, payload, settings)
+
+
+def test_poisoning_measures_clean_test_set_and_is_reproducible(settings):
+    svc = get_service("poisoning")
+    payload = svc.validate(CASES["poisoning"], settings)
+    result = svc.run(ctx_for(settings), payload)
+    repeated = svc.run(ctx_for(settings), payload)
+    metrics = result.metrics
+    assert result.result_kind == "simulated"
+    assert run_guard(result, "simulated", settings).passed
+    assert metrics["dataset_source"] == "generated_synthetic"
+    assert metrics["train_samples"] == 150 and metrics["test_samples"] == 50
+    assert metrics["poisoned_samples"] == 30
+    for group in ("clean_train", "poisoned_train"):
+        assert set(metrics[group]) == {"accuracy", "precision", "recall", "f1"}
+        assert all(0 <= value <= 1 for value in metrics[group].values())
+    assert metrics == repeated.metrics
+    assert len(result.limitations) >= 3

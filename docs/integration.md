@@ -16,14 +16,14 @@ Mỗi Lab là **một file** trong `backend/app/services/labs/` chứa một l�
 | `validate(payload, settings)` | Kiểm tra thân yêu cầu, trả payload **đã chuẩn hóa** hoặc ném `LabValidationError` |
 | `run(ctx, payload)` | Chạy Lab, trả một `LabResult` |
 
-Bạn **không** viết endpoint, không đụng cơ sở dữ liệu, không quản lý hàng đợi, không lưu kết quả. TV1 lo: xác thực, REST, hàng đợi một worker, timeout, chuyển trạng thái `queued → running → done/failed`, **kiểm tra nhãn trung thực** (`result_guard`) và ghi CSDL. Hiện cả bốn Lab đã có **bản khung (stub)** chạy được từ đầu đến cuối; việc của bạn là thay thân `run` (và nới `validate` nếu cần) bằng bản thật.
+Bạn **không** viết endpoint, không đụng cơ sở dữ liệu, không quản lý hàng đợi, không lưu kết quả. TV1 lo: xác thực, REST, hàng đợi một worker, timeout, chuyển trạng thái `queued → running → done/failed`, **kiểm tra nhãn trung thực** (`result_guard`) và ghi CSDL. Deepfake hiện chưa có detector được tích hợp; Prompt Injection và API Security phụ thuộc cấu hình môi trường. Data Poisoning chạy mô phỏng an toàn trên dữ liệu tổng hợp trong bộ nhớ, không đọc dataset hay mục tiêu bên ngoài.
 
 | Lab | File stub | Người làm | Đầu vào hiện tại |
 |---|---|---|---|
 | Deepfake | `labs/deepfake.py` | TV2 (tiền xử lý), TV3 (detector) | `asset_id` (`med_…`), `frame_limit`, `analysis` (tùy chọn) |
 | Prompt Injection | `labs/prompt_injection.py` | TV4 | `case_codes`, `defenses`, `repeat` |
 | API Security | `labs/api_lab.py` | TV4 | `scenario_code`, `rate_limit_modes` |
-| Data Poisoning | `labs/poisoning.py` | — (ngoài MVP, D-02) | không chạy được |
+| Data Poisoning | `labs/poisoning.py` | Mô phỏng cục bộ | `sample_count` (100–2.000), `poison_rate` (0,05–0,5), `random_seed` |
 
 ## 2. Bắt đầu trong 5 phút
 

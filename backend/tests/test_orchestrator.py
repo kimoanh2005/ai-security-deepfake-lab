@@ -191,11 +191,10 @@ def test_submit_unknown_lab_404(app, make_orch, user_id):
 
 def test_submit_disabled_lab_409_before_validation(app, make_orch, user_id):
     orch = make_orch()
-    for code in ("poisoning", "api_lab"):  # poisoning tắt sẵn trong catalog; api_lab tắt bằng admin
-        if code == "api_lab":
-            with app.state.session_factory() as db:
-                db.scalar(select(Lab).where(Lab.code == "api_lab")).enabled = 0
-                db.commit()
+    for code in ("poisoning", "api_lab"):
+        with app.state.session_factory() as db:
+            db.scalar(select(Lab).where(Lab.code == code)).enabled = 0
+            db.commit()
         with pytest.raises(AppError) as exc:
             orch.submit(user_id, code, {"bad": True})  # payload sai nhưng Lab tắt thì phải 409, không phải 422
         assert (exc.value.status, exc.value.code) == (409, "LAB_DISABLED")

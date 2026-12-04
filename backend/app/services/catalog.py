@@ -13,8 +13,8 @@ LAB_CATALOG: list[dict] = [
      "description": "So sánh phản hồi mô hình trước/sau phòng thủ trong sandbox."},
     {"legacy_id": 3, "code": "api_lab", "name": "API Security & Rate Limiting", "status": "simulated", "enabled": 1,
      "description": "Mô phỏng lạm dụng API trên ứng dụng demo nội bộ, so sánh khi bật/tắt giới hạn tần suất."},
-    {"legacy_id": 4, "code": "poisoning", "name": "Data Poisoning (Nâng cao)", "status": "planned", "enabled": 0,
-     "description": "Dự kiến (ngoài phạm vi MVP)."},
+    {"legacy_id": 4, "code": "poisoning", "name": "Data Poisoning (Nâng cao)", "status": "simulated", "enabled": 1,
+     "description": "Mô phỏng đổi nhãn trên dữ liệu tổng hợp trong bộ nhớ; không dùng dữ liệu hay mục tiêu bên ngoài."},
 ]
 
 LEGACY_IDS: dict[str, int] = {item["code"]: item["legacy_id"] for item in LAB_CATALOG}

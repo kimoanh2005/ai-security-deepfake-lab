@@ -87,9 +87,27 @@ def test_create_errors(client, app, h):
         assert db.scalar(select(func.count()).select_from(Experiment)) == 0
 
 
-def test_disabled_lab_is_409_before_validation(client, h):
+def test_disabled_lab_is_409_before_validation(client, app, h):
+    with app.state.session_factory() as db:
+        db.scalar(select(Lab).where(Lab.code == "poisoning")).enabled = 0
+        db.commit()
     r = client.post(f"{API}/labs/poisoning/experiments", json={"bad": "payload"}, headers=h)
     assert r.status_code == 409 and r.json()["code"] == "LAB_DISABLED"
+
+
+def test_poisoning_experiment_returns_simulated_metrics(client, app, h):
+    exp_id = run_one(
+        client,
+        app,
+        h,
+        {"sample_count": 200, "poison_rate": 0.2, "random_seed": 17},
+        lab="poisoning",
+    )
+    body = client.get(f"{API}/experiments/{exp_id}", headers=h).json()
+    assert body["state"] == "done" and body["result_kind"] == "simulated"
+    metrics = body["result"]["metrics"]
+    assert metrics["dataset_source"] == "generated_synthetic"
+    assert metrics["poisoned_samples"] == 30 and metrics["test_samples"] == 50
 
 
 # ---- đọc một thử nghiệm + ETag ----

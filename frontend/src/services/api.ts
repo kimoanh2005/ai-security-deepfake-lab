@@ -17,6 +17,72 @@ export interface PageEnvelope<T> {
   total: number
 }
 
+export interface MediaAsset {
+  id: string
+  origin: string
+  label: string
+  source: string
+  consent_ref: string
+  technique: string | null
+  mime: string
+  size_bytes: number
+  duration_s: number | null
+  fps: number | null
+  width: number | null
+  height: number | null
+  codec: string | null
+  created_at: string
+}
+
+export interface ExperimentComponent {
+  name: string
+  kind: string
+  note: string
+}
+
+export interface ExperimentResult {
+  summary: string
+  components: ExperimentComponent[]
+  metrics: Record<string, unknown>
+  limitations: string[]
+  artifacts: string[]
+}
+
+export interface Experiment {
+  id: string
+  lab: string
+  state: 'queued' | 'running' | 'done' | 'failed' | string
+  result_kind: string | null
+  config: Record<string, unknown>
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  duration_ms: number | null
+  result: ExperimentResult | null
+  error: { code: string; message: string } | null
+}
+
+export interface ExperimentEvent {
+  id: number
+  level: string
+  event_type: string
+  message: string
+  data: Record<string, unknown> | null
+  created_at: string
+}
+
+export interface PromptRun {
+  id: string
+  case_code: string
+  attempt: number
+  defense: boolean
+  response: string
+  latency_ms: number | null
+  model_name: string
+  task_violated: boolean | null
+  judged_by: string | null
+}
+
 export interface TokenResponse {
   access_token: string
   token_type: string
@@ -118,6 +184,28 @@ function parseFieldErrors(value: unknown): FieldError[] | undefined {
   return out.length > 0 ? out : undefined
 }
 
+function parsePageEnvelope<T>(
+  value: unknown,
+  parseItem: (item: unknown) => T,
+  errorMessage: string,
+): PageEnvelope<T> {
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.items) ||
+    typeof value.page !== 'number' ||
+    typeof value.page_size !== 'number' ||
+    typeof value.total !== 'number'
+  ) {
+    throw new ApiError(500, 'INVALID_RESPONSE', errorMessage)
+  }
+  return {
+    items: value.items.map(parseItem),
+    page: value.page,
+    page_size: value.page_size,
+    total: value.total,
+  }
+}
+
 async function parseApiError(response: Response): Promise<ApiError> {
   const retryRaw = response.headers.get('Retry-After')
   const retryParsed = retryRaw !== null ? Number.parseInt(retryRaw, 10) : Number.NaN
@@ -209,6 +297,148 @@ function parseLab(item: unknown): Lab {
     status: item.status,
     enabled: item.enabled,
     links,
+  }
+}
+
+function parseMediaAsset(item: unknown): MediaAsset {
+  if (
+    !isRecord(item) ||
+    typeof item.id !== 'string' ||
+    typeof item.origin !== 'string' ||
+    typeof item.label !== 'string' ||
+    typeof item.source !== 'string' ||
+    typeof item.consent_ref !== 'string' ||
+    typeof item.mime !== 'string' ||
+    typeof item.size_bytes !== 'number' ||
+    typeof item.created_at !== 'string'
+  ) {
+    throw new ApiError(500, 'INVALID_RESPONSE', 'Thông tin video từ backend không đúng định dạng.')
+  }
+  return {
+    id: item.id,
+    origin: item.origin,
+    label: item.label,
+    source: item.source,
+    consent_ref: item.consent_ref,
+    technique: typeof item.technique === 'string' ? item.technique : null,
+    mime: item.mime,
+    size_bytes: item.size_bytes,
+    duration_s: typeof item.duration_s === 'number' ? item.duration_s : null,
+    fps: typeof item.fps === 'number' ? item.fps : null,
+    width: typeof item.width === 'number' ? item.width : null,
+    height: typeof item.height === 'number' ? item.height : null,
+    codec: typeof item.codec === 'string' ? item.codec : null,
+    created_at: item.created_at,
+  }
+}
+
+function parseExperiment(item: unknown): Experiment {
+  if (
+    !isRecord(item) ||
+    typeof item.id !== 'string' ||
+    typeof item.lab !== 'string' ||
+    typeof item.state !== 'string' ||
+    !isRecord(item.config)
+  ) {
+    throw new ApiError(500, 'INVALID_RESPONSE', 'Thông tin phiên thử nghiệm từ backend không đúng định dạng.')
+  }
+
+  let result: ExperimentResult | null = null
+  if (item.result !== null && item.result !== undefined) {
+    if (!isRecord(item.result)) {
+      throw new ApiError(500, 'INVALID_RESPONSE', 'Kết quả thử nghiệm từ backend không đúng định dạng.')
+    }
+    const components = Array.isArray(item.result.components) ? item.result.components : []
+    const metrics = isRecord(item.result.metrics) ? item.result.metrics : {}
+    const limitations = Array.isArray(item.result.limitations)
+      ? item.result.limitations.filter((value): value is string => typeof value === 'string')
+      : []
+    const artifacts = Array.isArray(item.result.artifacts)
+      ? item.result.artifacts.filter((value): value is string => typeof value === 'string')
+      : []
+    result = {
+      summary: typeof item.result.summary === 'string' ? item.result.summary : '',
+      components: components.flatMap((component): ExperimentComponent[] => {
+        if (
+          !isRecord(component) ||
+          typeof component.name !== 'string' ||
+          typeof component.kind !== 'string' ||
+          typeof component.note !== 'string'
+        ) {
+          return []
+        }
+        return [{ name: component.name, kind: component.kind, note: component.note }]
+      }),
+      metrics,
+      limitations,
+      artifacts,
+    }
+  }
+
+  const error = isRecord(item.error) &&
+    typeof item.error.code === 'string' &&
+    typeof item.error.message === 'string'
+    ? { code: item.error.code, message: item.error.message }
+    : null
+  return {
+    id: item.id,
+    lab: item.lab,
+    state: item.state,
+    result_kind: typeof item.result_kind === 'string' ? item.result_kind : null,
+    config: item.config,
+    created_at: typeof item.created_at === 'string' ? item.created_at : '',
+    started_at: typeof item.started_at === 'string' ? item.started_at : null,
+    finished_at: typeof item.finished_at === 'string' ? item.finished_at : null,
+    duration_ms: typeof item.duration_ms === 'number' ? item.duration_ms : null,
+    result,
+    error,
+  }
+}
+
+function parseExperimentEvent(item: unknown): ExperimentEvent {
+  if (
+    !isRecord(item) ||
+    typeof item.id !== 'number' ||
+    typeof item.level !== 'string' ||
+    typeof item.event_type !== 'string' ||
+    typeof item.message !== 'string' ||
+    typeof item.created_at !== 'string'
+  ) {
+    throw new ApiError(500, 'INVALID_RESPONSE', 'Nhật ký thử nghiệm từ backend không đúng định dạng.')
+  }
+  return {
+    id: item.id,
+    level: item.level,
+    event_type: item.event_type,
+    message: item.message,
+    data: isRecord(item.data) ? item.data : null,
+    created_at: item.created_at,
+  }
+}
+
+function parsePromptRun(item: unknown): PromptRun {
+  if (
+    !isRecord(item) ||
+    typeof item.id !== 'string' ||
+    typeof item.case_code !== 'string' ||
+    typeof item.attempt !== 'number' ||
+    typeof item.defense !== 'boolean' ||
+    typeof item.response !== 'string' ||
+    typeof item.model_name !== 'string' ||
+    !(item.task_violated === null || typeof item.task_violated === 'boolean')
+  ) {
+    throw new ApiError(500, 'INVALID_RESPONSE', 'Lượt chạy Prompt Injection từ backend không đúng định dạng.')
+  }
+  return {
+    id: item.id,
+    case_code: item.case_code,
+    attempt: item.attempt,
+    defense: item.defense,
+    response: item.response,
+    latency_ms: typeof item.latency_ms === 'number' ? item.latency_ms : null,
+    model_name: item.model_name,
+    task_violated: item.task_violated,
+    judged_by: typeof item.judged_by === 'string' ? item.judged_by : null,
   }
 }
 
@@ -320,22 +550,20 @@ export async function getHealth(): Promise<HealthStatus> {
 export async function getLabs(): Promise<PageEnvelope<Lab>> {
   const response = await apiFetch('/api/v1/labs?page=1&page_size=100')
   const data: unknown = await response.json()
-  if (
-    !isRecord(data) ||
-    !Array.isArray(data.items) ||
-    typeof data.page !== 'number' ||
-    typeof data.page_size !== 'number' ||
-    typeof data.total !== 'number'
-  ) {
-    throw new ApiError(500, 'INVALID_RESPONSE', 'Dữ liệu danh sách Lab từ backend không hợp lệ.')
-  }
+  return parsePageEnvelope(data, parseLab, 'Dữ liệu danh sách Lab từ backend không hợp lệ.')
+}
 
-  return {
-    items: data.items.map(parseLab),
-    page: data.page,
-    page_size: data.page_size,
-    total: data.total,
-  }
+export async function updateLab(
+  labCode: string,
+  changes: { enabled?: boolean; status?: 'real' | 'simulated' | 'planned' },
+): Promise<Lab> {
+  const response = await apiFetch(`/api/v1/labs/${encodeURIComponent(labCode)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(changes),
+  })
+  const data: unknown = await response.json()
+  return parseLab(data)
 }
 
 export async function getExperimentsTotal(): Promise<number> {
@@ -345,4 +573,101 @@ export async function getExperimentsTotal(): Promise<number> {
     throw new ApiError(500, 'INVALID_RESPONSE', 'Dữ liệu thử nghiệm từ backend không hợp lệ.')
   }
   return data.total
+}
+
+export async function listExperiments(lab?: string): Promise<PageEnvelope<Experiment>> {
+  const query = new URLSearchParams({ page: '1', page_size: '50', sort: '-created_at' })
+  if (lab) query.set('lab', lab)
+  const response = await apiFetch(`/api/v1/experiments?${query.toString()}`)
+  const data: unknown = await response.json()
+  return parsePageEnvelope(data, parseExperiment, 'Danh sách thử nghiệm từ backend không đúng định dạng.')
+}
+
+export async function getExperiment(experimentId: string): Promise<Experiment> {
+  const response = await apiFetch(`/api/v1/experiments/${encodeURIComponent(experimentId)}`)
+  const data: unknown = await response.json()
+  return parseExperiment(data)
+}
+
+export async function createExperiment(
+  labCode: string,
+  payload: Record<string, unknown>,
+): Promise<Experiment> {
+  const idempotencyKey = `ui-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+  const response = await apiFetch(`/api/v1/labs/${encodeURIComponent(labCode)}/experiments`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': idempotencyKey,
+    },
+    body: JSON.stringify(payload),
+  })
+  const data: unknown = await response.json()
+  return parseExperiment(data)
+}
+
+export async function listExperimentEvents(experimentId: string): Promise<PageEnvelope<ExperimentEvent>> {
+  const response = await apiFetch(
+    `/api/v1/experiments/${encodeURIComponent(experimentId)}/events?page=1&page_size=100`,
+  )
+  const data: unknown = await response.json()
+  return parsePageEnvelope(data, parseExperimentEvent, 'Nhật ký thử nghiệm từ backend không đúng định dạng.')
+}
+
+export async function listPromptRuns(experimentId: string): Promise<PageEnvelope<PromptRun>> {
+  const response = await apiFetch(
+    `/api/v1/experiments/${encodeURIComponent(experimentId)}/prompt-runs?page=1&page_size=100`,
+  )
+  const data: unknown = await response.json()
+  return parsePageEnvelope(data, parsePromptRun, 'Danh sách lượt chạy từ backend không đúng định dạng.')
+}
+
+export async function judgePromptRun(
+  experimentId: string,
+  runId: string,
+  taskViolated: boolean | null,
+): Promise<PromptRun> {
+  const response = await apiFetch(
+    `/api/v1/experiments/${encodeURIComponent(experimentId)}/prompt-runs/${encodeURIComponent(runId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task_violated: taskViolated }),
+    },
+  )
+  const data: unknown = await response.json()
+  return parsePromptRun(data)
+}
+
+export async function listMediaAssets(): Promise<PageEnvelope<MediaAsset>> {
+  const response = await apiFetch('/api/v1/media-assets?page=1&page_size=100')
+  const data: unknown = await response.json()
+  return parsePageEnvelope(data, parseMediaAsset, 'Danh sách video từ backend không đúng định dạng.')
+}
+
+export async function uploadMediaAsset(input: {
+  file: File
+  label: 'original' | 'synthetic'
+  source: string
+  consentRef: string
+  technique: string
+}): Promise<MediaAsset> {
+  const form = new FormData()
+  form.set('file', input.file)
+  form.set('label', input.label)
+  form.set('source', input.source)
+  form.set('consent_ref', input.consentRef)
+  if (input.technique.trim()) form.set('technique', input.technique.trim())
+
+  const response = await apiFetch('/api/v1/media-assets', { method: 'POST', body: form })
+  const data: unknown = await response.json()
+  return parseMediaAsset(data)
+}
+
+export async function downloadExperimentReport(experimentId: string): Promise<Blob> {
+  const response = await apiFetch(
+    `/api/v1/experiments/${encodeURIComponent(experimentId)}/report`,
+    { headers: { Accept: 'text/markdown' } },
+  )
+  return response.blob()
 }
